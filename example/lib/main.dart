@@ -1,3 +1,6 @@
+// Flutter 3.47+ moved Material to package:material_ui; this code still
+// supports Flutter 3.35, so it keeps the old import.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:l10n_plus_flutter/l10n_plus_flutter.dart';
@@ -29,6 +32,7 @@ class DemoApp extends StatelessWidget {
           supportedLocales: appLocalizationsSupportedLocales,
           // l10n_plus does not translate Flutter's own widgets; that stays
           // the job of the standard delegates.
+          // ignore: deprecated_member_use
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: const DemoPage(),
         ),

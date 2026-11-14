@@ -4,6 +4,8 @@ Generate translations with
 [`l10n_plus_generator`](https://pub.dev/packages/l10n_plus_generator), then:
 
 ```dart
+// Flutter 3.47+: import 'package:material_ui/material_ui.dart'; instead of
+// these two (add material_ui to pubspec.yaml).
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:l10n_plus_flutter/l10n_plus_flutter.dart';

@@ -29,6 +29,9 @@ What it adds:
 There is deliberately **no `LocalizationsDelegate`**: `L10nScope` is already a
 single source of truth, and a delegate would create a second path to the same
 state. Add `GlobalMaterialLocalizations.delegates` for Flutter's own widgets —
-that is not this package's job.
+that is not this package's job. It comes from `package:flutter_localizations`
+before Flutter 3.47 and from
+[`package:material_ui`](https://pub.dev/packages/material_ui) since; the old
+one is deprecated in Flutter 3.47+.
 
 Full guide and design notes: **the [repository README](https://github.com/Zalexei/l10n_plus#readme) and [`docs/architecture.md`](https://github.com/Zalexei/l10n_plus/blob/main/docs/architecture.md).**

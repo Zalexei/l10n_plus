@@ -1204,7 +1204,10 @@ decides your load time.
 
 With `flutter.enabled`, the generator writes two libraries: the translations
 and the Flutter glue. An application imports both, and needs
-`flutter_localizations` for Flutter's own strings in the locales you added:
+`flutter_localizations` for Flutter's own strings in the locales you added
+(on Flutter 3.47+, `GlobalMaterialLocalizations` comes from
+[`package:material_ui`](https://pub.dev/packages/material_ui) instead, and the
+`flutter_localizations` one is deprecated):
 
 ```dart
 import 'package:flutter_localizations/flutter_localizations.dart';

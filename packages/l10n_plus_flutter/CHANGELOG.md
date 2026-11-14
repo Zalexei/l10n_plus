@@ -1,3 +1,9 @@
+## 0.1.1
+
+* Docs: on Flutter 3.47+ `GlobalMaterialLocalizations` comes from
+  `package:material_ui`; the README and the example say so. The
+  `flutter_localizations` one is deprecated there.
+
 # Changelog
 
 ## 0.1.0
