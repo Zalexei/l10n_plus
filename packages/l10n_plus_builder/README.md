@@ -28,6 +28,11 @@ targets:
       - "$package$"
 ```
 
+Listing `sources` replaces the defaults, so keep `test/**` and any other
+directory your project already builds. If the configuration file or the
+translations are on disk but missing from `sources`, the builder warns and
+prints the block to add, instead of finishing with nothing written.
+
 `build_runner` also declares output extensions statically, and the set of
 locales is only known once the translations are read. With
 `file_per_locale: true`, list the outputs:

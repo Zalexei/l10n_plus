@@ -1,6 +1,6 @@
 name: l10n_plus_builder
 description: build_runner adapter for the l10n_plus code generator, for projects that already use build_runner.
-version: 0.1.0
+version: 0.1.1
 repository: https://github.com/Zalexei/l10n_plus/tree/main/packages/l10n_plus_builder
 issue_tracker: https://github.com/Zalexei/l10n_plus/issues
 topics:
@@ -22,4 +22,5 @@ dependencies:
 
 dev_dependencies:
   lints: ^5.0.0
+  logging: ^1.2.0
   test: ^1.25.0

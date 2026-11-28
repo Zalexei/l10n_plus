@@ -61,6 +61,19 @@ jobs:
             echo "::endgroup::"
           done
 
+  builder-latest:
+    # The workspace lock pins an older `build`; this resolves the newest
+    # build_runner the stable SDK allows and builds a fresh project with it.
+    name: Builder on the latest build_runner
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: tool/builder_smoke.sh
+
   evaluation:
     name: Evaluation projects
     runs-on: ubuntu-latest

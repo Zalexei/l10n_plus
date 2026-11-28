@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:build/build.dart';
 import 'package:glob/glob.dart';
 import 'package:l10n_plus_generator/l10n_plus_generator.dart';
@@ -38,9 +40,21 @@ final class L10nPlusBuilder implements Builder {
 
     final configId = AssetId(package, configPath);
     if (!await buildStep.canRead(configId)) {
-      log.info(
-        'No $configPath found, skipping l10n_plus generation for $package.',
-      );
+      // The usual reason is not a missing file: build_runner only reads the
+      // sources a target declares, and its defaults do not cover the package
+      // root. The file is then on disk, the build succeeds, and nothing is
+      // generated, which looks exactly like a working setup that did nothing.
+      final onDisk = _onDisk(package, configPath);
+      if (onDisk is File) {
+        log.warning(
+          '$configPath exists, but build_runner cannot read it, so nothing '
+          'was generated. ${_sourcesHint(_inputDirectoryOf(onDisk))}',
+        );
+      } else {
+        log.info(
+          'No $configPath found, skipping l10n_plus generation for $package.',
+        );
+      }
       return;
     }
 
@@ -85,6 +99,24 @@ final class L10nPlusBuilder implements Builder {
       );
     }
 
+    if (inputs.isEmpty) {
+      final onDisk = _onDisk(package, inputDirectory);
+      if (onDisk is Directory &&
+          onDisk
+              .listSync(recursive: true)
+              .whereType<File>()
+              .any(
+                (file) => extensions.contains(
+                  p.extension(file.path).replaceFirst('.', ''),
+                ),
+              )) {
+        log.warning(
+          '"$inputDirectory" has translation files, but build_runner cannot '
+          'read them. ${_sourcesHint(inputDirectory)}',
+        );
+      }
+    }
+
     final pubspecId = AssetId(package, 'pubspec.yaml');
     final result = generator.generate(
       inputs,
@@ -122,6 +154,64 @@ final class L10nPlusBuilder implements Builder {
       );
     }
   }
+
+  /// [path] in [package] as the file system has it, when build_runner runs
+  /// in that package's root, or `null`.
+  ///
+  /// Only used to explain an asset build_runner did not hand over: the build
+  /// itself reads nothing but assets.
+  FileSystemEntity? _onDisk(String package, String path) {
+    try {
+      final pubspec = File('pubspec.yaml');
+      if (!pubspec.existsSync()) return null;
+      final name = RegExp(
+        r'^name:\s*([\w]+)',
+        multiLine: true,
+      ).firstMatch(pubspec.readAsStringSync())?.group(1);
+      if (name != package) return null;
+      return switch (FileSystemEntity.typeSync(path)) {
+        FileSystemEntityType.file => File(path),
+        FileSystemEntityType.directory => Directory(path),
+        _ => null,
+      };
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  /// The input directory [config] names, or the README's default when it
+  /// cannot be read.
+  String _inputDirectoryOf(File config) {
+    try {
+      final parsed = L10nPlusConfig.parse(
+        config.readAsStringSync(),
+        uri: config.uri,
+        diagnostics: DiagnosticCollector(),
+      );
+      if (parsed != null) {
+        return p.posix.normalize(
+          p.posix.joinAll(p.split(parsed.inputDirectory)),
+        );
+      }
+    } on FileSystemException {
+      // Fall through to the default.
+    }
+    return 'translations';
+  }
+
+  String _sourcesHint(String inputDirectory) =>
+      'Unless build.yaml lists the sources, build_runner reads only lib/, '
+      'bin/, test/ and a few other directories. Add to build.yaml, keeping '
+      'any directory it already lists:\n'
+      '  targets:\n'
+      '    \$default:\n'
+      '      sources:\n'
+      '        - "\$package\$"\n'
+      '        - "lib/**"\n'
+      '        - "test/**"\n'
+      '        - "$inputDirectory/**"\n'
+      '        - "$configPath"\n'
+      '        - "pubspec.yaml"';
 
   void _report(List<Diagnostic> diagnostics) {
     for (final diagnostic in diagnostics) {

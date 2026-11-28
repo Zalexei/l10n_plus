@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.1
+
+* Warns when `l10n_plus.yaml` or the translation files are on disk but not in
+  the target's `sources`, and prints the `build.yaml` block to add. Before,
+  `build_runner` reported a successful build and wrote nothing, and the only
+  trace was an info line visible with `--verbose`.
+* Checked beside the current `build_runner` 2.17 and `build` 5.0: CI now builds
+  a fresh project with the newest `build_runner` the stable SDK resolves.
+
 ## 0.1.0
 
 First release. A `build_runner` adapter over the same generator API the CLI

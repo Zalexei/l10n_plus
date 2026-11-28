@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:build/build.dart';
 import 'package:glob/glob.dart';
 import 'package:l10n_plus_builder/l10n_plus_builder.dart';
+import 'package:logging/logging.dart';
 import 'package:test/test.dart';
 
 const String _config = '''
@@ -145,6 +147,80 @@ void main() {
     final step = _FakeBuildStep({'translations/en.json': '{"a": "A"}'});
     await _builder().build(step);
     expect(step.written, isEmpty);
+  });
+
+  group('a file on disk that build_runner does not hand over', () {
+    // build_runner reads only the sources a target declares, and its defaults
+    // leave out the package root. Without a hint the build succeeds and
+    // writes nothing, which reads as a working setup that had nothing to do.
+    late Directory previous;
+    late Directory root;
+    late List<LogRecord> records;
+    late StreamSubscription<LogRecord> subscription;
+
+    setUp(() {
+      previous = Directory.current;
+      root = Directory.systemTemp.createTempSync('l10n_plus_builder');
+      File('${root.path}/pubspec.yaml').writeAsStringSync('name: demo\n');
+      Directory.current = root;
+      records = [];
+      subscription = Logger.root.onRecord.listen(records.add);
+    });
+
+    tearDown(() async {
+      await subscription.cancel();
+      Directory.current = previous;
+      root.deleteSync(recursive: true);
+    });
+
+    Iterable<String> warnings() => records
+        .where((record) => record.level == Level.WARNING)
+        .map((record) => record.message);
+
+    test('a configuration file says which sources to add', () async {
+      File(
+        '${root.path}/l10n_plus.yaml',
+      ).writeAsStringSync(_config.replaceFirst('translations', 'assets/i18n'));
+      final step = _FakeBuildStep({'lib/main.dart': ''});
+
+      await _builder().build(step);
+
+      expect(step.written, isEmpty);
+      expect(warnings(), [
+        allOf(
+          contains('l10n_plus.yaml exists, but build_runner cannot read it'),
+          contains('- "assets/i18n/**"'),
+          contains('- "l10n_plus.yaml"'),
+        ),
+      ]);
+    });
+
+    test('a translation directory says which sources to add', () async {
+      Directory('${root.path}/translations').createSync();
+      File('${root.path}/translations/en.json').writeAsStringSync('{}');
+      final step = _FakeBuildStep({'l10n_plus.yaml': _config});
+
+      await expectLater(_builder().build(step), throwsStateError);
+
+      expect(
+        warnings(),
+        contains(
+          allOf(
+            contains('"translations" has translation files'),
+            contains('- "translations/**"'),
+          ),
+        ),
+      );
+    });
+
+    test('another package\'s root is not taken for this one', () async {
+      File('${root.path}/pubspec.yaml').writeAsStringSync('name: other\n');
+      File('${root.path}/l10n_plus.yaml').writeAsStringSync(_config);
+
+      await _builder().build(_FakeBuildStep({}));
+
+      expect(warnings(), isEmpty);
+    });
   });
 
   test('skips an output the build.yaml does not declare', () async {
