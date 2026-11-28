@@ -67,8 +67,9 @@ fill_missing_from_base: false
 # of generation. See "Untranslated keys" below.
 extra_keys: error
 
-# Warning codes this project has decided about and does not want reported.
-# Errors can never be listed here. See "Turning warnings off" below.
+# Warning codes this project has decided about and does not want reported,
+# everywhere or for named keys. Errors can never be listed here. See "Turning
+# warnings off" below.
 ignore_diagnostics: []
 
 # AppLocalizations.current, for code with no BuildContext, and optionally a
@@ -1247,7 +1248,7 @@ class DemoApp extends StatelessWidget {
 ```
 
 `createAppLocalizationsController()` reads
-`WidgetsBinding.instance.platformDispatcher.locales` when no `systemLocales`
+`WidgetsFlutterBinding.ensureInitialized().platformDispatcher.locales` when no `systemLocales`
 argument is given, so a Russian phone opens the app in Russian on the very
 first frame. Flutter reports `didChangeLocales` only when the locale *changes*,
 never at start up, so without that read the first frame would always be the
@@ -1270,6 +1271,22 @@ context.l10nController.setLocale(AppLocale.ru);
 A controller built without `locale` keeps following the device, so a language
 changed in system settings reaches the app without a restart. `setLocale` stops
 that; `useSystemLocale` resumes it.
+
+A settings screen offering "System / English / Русский" needs no glue:
+`selectLocale` pins a locale, and `null` means "System" — follow the device
+again, read from the platform now and tracked from then on.
+
+```dart
+// Restoring the saved choice. A code the app no longer supports parses to
+// null, and so means "follow the system".
+controller.selectLocale(AppLocale.tryParse(prefs.getString('locale') ?? ''));
+
+// The user picks a row: AppLocale.en, AppLocale.ru, or null for System.
+context.l10nController.selectLocale(choice);
+```
+
+`useSystemLocale()` with no argument does the "System" half on its own; it
+takes an explicit locale list only when the caller has one.
 
 Translations do not need a `BuildContext`, and none of this needs Flutter:
 with `flutter.enabled: false` the generated library is plain Dart and runs on a
@@ -1539,6 +1556,19 @@ String greeting({required String name}) => 'Hi \u{2068}$name\u{2069}, welcome';
 Every locale, not only the right-to-left ones: an embedded Hebrew name in an
 English sentence is the same problem seen from the other side.
 
+If the isolates in the left-to-right locales cost more than that case is worth
+to you — typically every English test that compares a rendered message to a
+literal — isolate in the right-to-left locales only:
+
+```yaml
+bidi_isolation: rtl
+```
+
+The decision is per generated class, not per text: a message the Hebrew locale
+has not translated renders the base locale's words on a Hebrew screen, and is
+isolated there. Any other value than `true`, `false` or `rtl` is an error, so a
+typo cannot quietly turn isolation off.
+
 Two characters in a string literal, so nothing is computed at run time and
 nothing is measured twice: `FSI` takes the direction of the value's own first
 strong character, which is the one thing a generator cannot know.
@@ -1551,8 +1581,9 @@ right to left, and nothing isolates them.
 ```
 
 It is off by default because the isolates are invisible, so a test comparing a
-rendered message against a literal has to carry them too. Add
-`bidi_isolation_off` to `ignore_diagnostics` if that trade is not yours to make.
+rendered message against a literal has to carry them too. `rtl` keeps them out
+of the left-to-right locales; add `bidi_isolation_off` to `ignore_diagnostics`
+if neither trade is yours to make.
 
 A message that is *nothing but* a placeholder is left alone — there is no text
 in that string to be reordered against, and the widget's own direction decides
@@ -1590,6 +1621,35 @@ A code that is a warning under one option and an error under another —
 `missing_key` with and without `fill_missing_from_base`, `extra_key` with and
 without `extra_keys: warn` — may be listed, and only its warning form is
 dropped.
+
+### One message, not the whole project
+
+Sometimes a warning is a decision for one message only. In Russian, "по {n}
+карточкам" reads the same for 2 and for 5, so `few` and `many` would repeat
+`other` — but the same warning on any other plural is still a mistake. Name the
+keys, and optionally the locales:
+
+```yaml
+ignore_diagnostics:
+  - bidi_isolation_off
+  - code: missing_plural_category
+    keys: [cards.byCount, stats.perDay]
+    locales: [ru]
+```
+
+Without `locales` the keys are silenced in every locale. With it, the same
+plural written the same way in Ukrainian later is still reported. `locales`
+only matches a warning that is about one locale — `missing_plural_category`
+and `unused_plural_category` are.
+
+A key that no message has is reported, with the nearest key that exists, so a
+rename does not leave behind an entry that silences nothing:
+
+```
+warning[unused_ignore]: "ignore_diagnostics" lists "cards.bycount" for
+missing_plural_category, and no message has that key.
+  Did you mean "cards.byCount"?
+```
 
 The count is always printed, so a project never quietly forgets what it
 silenced:

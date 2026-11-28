@@ -1,4 +1,7 @@
 import 'package:l10n_plus_generator/src/diagnostic.dart';
+import 'package:l10n_plus/l10n_plus.dart' show L10nLocale;
+import 'package:l10n_plus_generator/l10n_plus_generator.dart'
+    show GenerationResult;
 import 'package:test/test.dart';
 
 import 'support/fixture.dart';
@@ -133,6 +136,197 @@ void main() {
       );
       // Silencing a warning changes the report, never the output.
       expect(quiet.files.single.contents, noisy.files.single.contents);
+    });
+  });
+
+  group('for named keys', () {
+    // A Russian plural whose `few` and `many` read exactly as `other` — "по
+    // {n} карточкам" — is a decision for that message, and silencing the code
+    // for the whole project would hide it where it is still a mistake.
+    const project = {
+      'en.json':
+          '{"cards": {"by": "{n, plural, one{by # card} other{by # cards}}", '
+          '"left": "{n, plural, one{# card left} other{# cards left}}"}}',
+      'ru.json':
+          '{"cards": {"by": "{n, plural, one{по # карточке} other{по # карточкам}}", '
+          '"left": "{n, plural, one{осталась # карточка} other{осталось # карточек}}"}}',
+      'uk.json':
+          '{"cards": {"by": "{n, plural, one{по # картці} other{по # карткам}}", '
+          '"left": "{n, plural, one{# картка} other{# карток}}"}}',
+    };
+
+    List<String> missingFor(GenerationResult result, String key) => [
+      for (final d in result.diagnostics)
+        if (d.code == 'missing_plural_category' && d.translationKey == key)
+          d.locale!.toLanguageTag(),
+    ];
+
+    test('silences the named key in every locale, and nothing else', () {
+      final result = runGenerator(
+        project,
+        configYaml: _config('''
+ignore_diagnostics:
+  - code: missing_plural_category
+    keys: [cards.by]'''),
+      );
+      expect(missingFor(result, 'cards.by'), isEmpty);
+      expect(missingFor(result, 'cards.left'), unorderedEquals(['ru', 'uk']));
+      expect(result.ignoredCount, 2);
+    });
+
+    test('narrows to the named locales', () {
+      final result = runGenerator(
+        project,
+        configYaml: _config('''
+ignore_diagnostics:
+  - code: missing_plural_category
+    keys: [cards.by]
+    locales: [ru]'''),
+      );
+      // A Ukrainian plural written the same way later is still reported.
+      expect(missingFor(result, 'cards.by'), ['uk']);
+    });
+
+    test('a language covers its regional files', () {
+      final result = runGenerator(
+        {'en.json': project['en.json']!, 'ru_RU.json': project['ru.json']!},
+        configYaml: _config('''
+ignore_diagnostics:
+  - code: missing_plural_category
+    keys: [cards.by]
+    locales: [ru]'''),
+      );
+      expect(missingFor(result, 'cards.by'), isEmpty);
+    });
+
+    test('reports locales on a warning that names none', () {
+      // `missing_key` is not reported per locale, so "locales" could never
+      // match, and the entry would silence nothing while reading as if it did.
+      final result = runGenerator(
+        {'en.json': '{"a": "A", "b": "B"}', 'ru.json': '{"a": "А"}'},
+        configYaml: _config(
+          '''
+ignore_diagnostics:
+  - code: missing_key
+    keys: [b]
+    locales: [ru]''',
+        ).replaceFirst('flutter:', 'fill_missing_from_base: true\nflutter:'),
+      );
+      expect(codesOf(result), contains('missing_key'));
+      final report = result.diagnostics.singleWhere(
+        (d) => d.code == 'unused_ignore',
+      );
+      expect(report.message, contains('not reported per locale'));
+    });
+
+    test('mixes with codes ignored everywhere', () {
+      final result = runGenerator(
+        project,
+        configYaml: _config('''
+ignore_diagnostics:
+  - unused_plural_category
+  - code: missing_plural_category
+    keys: [cards.by, cards.left]'''),
+      );
+      expect(codesOf(result), isEmpty);
+    });
+
+    test('reports a key no message has, with the nearest one', () {
+      final result = runGenerator(
+        project,
+        configYaml: _config('''
+ignore_diagnostics:
+  - code: missing_plural_category
+    keys: [cards.bye]'''),
+      );
+      final report = result.diagnostics.singleWhere(
+        (d) => d.code == 'unused_ignore',
+      );
+      expect(report.severity, Severity.warning);
+      expect(report.message, contains('"cards.bye"'));
+      expect(report.details, contains('"cards.by"'));
+      expect(report.span, isNotNull);
+    });
+
+    test('does not report a key that exists but has nothing to silence', () {
+      // The plural may have been completed since; the entry is then merely
+      // unnecessary, and reporting it would fight the next translator who
+      // writes the branches out again.
+      final result = runGenerator(
+        project,
+        configYaml: _config('''
+ignore_diagnostics:
+  - code: format_style_mismatch
+    keys: [cards.by]'''),
+      );
+      expect(codesOf(result), isNot(contains('unused_ignore')));
+    });
+
+    test('never drops an error', () {
+      final collector = DiagnosticCollector()
+        ..ignore(
+          const [],
+          forKeys: [
+            KeyedIgnore('missing_key', keys: {'a'}),
+          ],
+        )
+        ..add(
+          const Diagnostic.error(
+            code: 'missing_key',
+            message: 'e',
+            translationKey: 'a',
+          ),
+        );
+      expect(collector.diagnostics, hasLength(1));
+    });
+
+    test('a warning naming no locale is not matched by a locale list', () {
+      final collector = DiagnosticCollector()
+        ..ignore(
+          const [],
+          forKeys: [
+            KeyedIgnore(
+              'missing_key',
+              keys: {'a'},
+              locales: {L10nLocale.parse('ru')},
+            ),
+          ],
+        )
+        ..add(
+          const Diagnostic.warning(
+            code: 'missing_key',
+            message: 'w',
+            translationKey: 'a',
+          ),
+        );
+      expect(collector.diagnostics, hasLength(1));
+    });
+
+    group('refuses a malformed entry, and applies nothing of it', () {
+      for (final (name, entry) in [
+        ('no keys', '  - code: missing_plural_category'),
+        ('empty keys', '  - code: missing_plural_category\n    keys: []'),
+        ('no code', '  - keys: [cards.by]'),
+        ('an error code', '  - code: argument_collision\n    keys: [cards.by]'),
+        ('an unknown code', '  - code: nope\n    keys: [cards.by]'),
+        (
+          'an unknown field',
+          '  - code: missing_plural_category\n    keys: [cards.by]\n    key: x',
+        ),
+        (
+          'a bad locale',
+          '  - code: missing_plural_category\n    keys: [cards.by]\n    locales: ["!!"]',
+        ),
+      ]) {
+        test(name, () {
+          final result = runGenerator(
+            project,
+            configYaml: _config('ignore_diagnostics:\n$entry'),
+          );
+          expect(codesOf(result), contains('invalid_config'));
+          expect(missingFor(result, 'cards.by'), unorderedEquals(['ru', 'uk']));
+        });
+      }
     });
   });
 

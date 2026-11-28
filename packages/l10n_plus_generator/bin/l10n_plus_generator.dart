@@ -286,14 +286,30 @@ _RunOutcome _runCommand({
 
   if (command == 'unused') {
     final unused = generator.findUnusedKeys(result);
-    _report(unused.diagnostics, highlight: highlight);
-    if (unused.isEmpty) {
-      stdout.writeln('No unused keys. ${result.keys.length} checked.');
+    // The scan reports outside the collector `generate` armed, so the
+    // configuration's ignores are applied here: `unused_key` is a warning a
+    // project may list, everywhere or for named keys.
+    final reported =
+        (DiagnosticCollector()
+              ..ignore(
+                config.ignoreDiagnostics,
+                forKeys: config.ignoreDiagnosticsForKeys,
+              )
+              ..addAll(unused.diagnostics))
+            .diagnostics;
+    _report(reported, highlight: highlight);
+    final ignored = unused.diagnostics.length - reported.length;
+    final ignoredNote = ignored == 0 ? '' : ' $ignored ignored.';
+    if (reported.isEmpty) {
+      stdout.writeln(
+        'No unused keys. ${result.keys.length} checked.$ignoredNote',
+      );
       return _RunOutcome(0, config);
     }
+    final keyCount = {for (final d in reported) d.translationKey}.length;
     stderr.writeln(
-      '${unused.keyCount} of ${result.keys.length} key(s) appear unused, '
-      'in ${unused.diagnostics.length} place(s).',
+      '$keyCount of ${result.keys.length} key(s) appear unused, '
+      'in ${reported.length} place(s).$ignoredNote',
     );
     return _RunOutcome(_exitCodeDiagnostics, config);
   }
@@ -579,7 +595,10 @@ int _export({
   required bool highlight,
   required DiagnosticCollector diagnostics,
 }) {
-  diagnostics.ignore(config.ignoreDiagnostics);
+  diagnostics.ignore(
+    config.ignoreDiagnostics,
+    forKeys: config.ignoreDiagnosticsForKeys,
+  );
   final catalog = TranslationCatalog.load(
     config: config,
     projectRoot: projectRoot,
@@ -665,7 +684,10 @@ int _import({
   required bool highlight,
   required DiagnosticCollector diagnostics,
 }) {
-  diagnostics.ignore(config.ignoreDiagnostics);
+  diagnostics.ignore(
+    config.ignoreDiagnostics,
+    forKeys: config.ignoreDiagnosticsForKeys,
+  );
 
   // Every stage adds to one collector, and only what is new since the last
   // stage is printed: reporting the whole list twice is how a report starts

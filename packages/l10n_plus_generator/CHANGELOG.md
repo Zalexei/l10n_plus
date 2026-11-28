@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.1
+
+* `bidi_isolation: rtl` isolates interpolated values in the right-to-left
+  locales only, so tests in the left-to-right ones compare plain strings. The
+  decision is per generated class: an untranslated message on a Hebrew screen
+  is isolated. Any value other than `true`, `false` or `rtl` is an error.
+* `ignore_diagnostics` entries may name keys, and optionally locales:
+  `{code: missing_plural_category, keys: [cards.byCount], locales: [ru]}`,
+  for a warning that is a decision for one message rather than the project.
+  `locales: [ru]` also covers `ru_RU`. A listed key no message has, or
+  `locales` on a warning that is not reported per locale, is reported as
+  `unused_ignore`. Applied by `generate`, the builder, `export`, `import` and
+  `unused`.
+* `unused` now applies `ignore_diagnostics`: a listed `unused_key` was
+  reported anyway, because the scan reported outside the filtered collector.
+* `Diagnostic.locale` names the locale a plural category warning is about.
+* The `bidi_isolation_off` warning offers `rtl`.
+
 ## 0.1.0
 
 First release.

@@ -1200,6 +1200,8 @@ Two code points are not the claim.
   left ones: an embedded Hebrew name in an English sentence is the same problem
   from the other side, and the generator does not know which values will be
   foreign anyway.
+  `bidi_isolation: rtl` gives that case up on purpose, for projects whose
+  left-to-right tests compare plain strings; `true` still covers it.
 * The plural count as well. `#` is a value whose rendering can carry a sign or a
   percent, which is one of the three measured cases.
 * A message that is *nothing but* a placeholder is left alone. There is no text
@@ -2158,6 +2160,15 @@ months ago, and a report that long is not read — which costs the warnings that
 
 The list is armed *after* the configuration has been parsed, so the complaints
 about the configuration itself cannot be silenced by it.
+
+An entry may also name keys, and optionally locales, for a warning that is a
+decision about one message — a Russian plural whose `few` and `many` read as
+`other` — rather than about the project. It lives in the configuration, not in
+`@key` metadata, because JSON and YAML have no metadata and the translated ARB
+files usually carry none; one list also keeps the ignored count honest. The
+"silences nothing" rule carries over as far as it can be checked: a listed key
+no message has is `unused_ignore`. A key that exists but no longer warns is
+not reported — the plural may simply have been completed.
 
 ### `=N` can cover a whole category
 

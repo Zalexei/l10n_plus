@@ -47,13 +47,21 @@ final class L10nPlusConfig {
     this.interfaces = const {},
     this.fillMissingFromBase = false,
     this.runtimeOverrides = false,
-    this.bidiIsolation = false,
+    bool bidiIsolation = false,
+    BidiIsolation? bidiIsolationMode,
     this.extraKeys = ExtraKeys.error,
     this.ignoreDiagnostics = const {},
+    this.ignoreDiagnosticsForKeys = const [],
     this.globalTranslations = false,
     this.globalGetter,
     this.flutter = const FlutterConfig(),
-  });
+  }) : assert(
+         !bidiIsolation || bidiIsolationMode == null,
+         'Pass bidiIsolation or bidiIsolationMode, not both.',
+       ),
+       bidiIsolationMode =
+           bidiIsolationMode ??
+           (bidiIsolation ? BidiIsolation.all : BidiIsolation.none);
 
   /// Default configuration file name, relative to the project root.
   static const String defaultFileName = 'l10n_plus.yaml';
@@ -141,7 +149,11 @@ final class L10nPlusConfig {
   /// Two characters in a string literal, so nothing is computed at run time
   /// and the direction of the value is still decided where it has to be — by
   /// the text itself, as it is laid out.
-  final bool bidiIsolation;
+  final BidiIsolation bidiIsolationMode;
+
+  /// Whether any locale isolates interpolated values: [bidiIsolationMode] is
+  /// anything but [BidiIsolation.none].
+  bool get bidiIsolation => bidiIsolationMode != BidiIsolation.none;
 
   /// Whether each locale gets its own generated file.
   ///
@@ -216,6 +228,13 @@ final class L10nPlusConfig {
   /// Only warnings are ever dropped. A code that is an error here stays an
   /// error, whatever the list says.
   final Set<String> ignoreDiagnostics;
+
+  /// `ignore_diagnostics` entries that name keys, and optionally locales.
+  ///
+  /// For the one message where a warning is a decision — a Russian plural
+  /// whose `few` and `many` read exactly as `other` — without silencing the
+  /// code for every message where it is still a mistake.
+  final List<KeyedIgnore> ignoreDiagnosticsForKeys;
 
   /// Whether the root class gets `current`, the translations of the active
   /// locale without a `BuildContext`.
@@ -430,6 +449,7 @@ final class L10nPlusConfig {
       return null;
     }
 
+    final ignored = _ignoreDiagnostics(document, diagnostics);
     return L10nPlusConfig(
       inputDirectory:
           _string(document, 'input_directory', diagnostics) ?? 'translations',
@@ -450,9 +470,10 @@ final class L10nPlusConfig {
           _bool(document, 'fill_missing_from_base', diagnostics) ?? false,
       runtimeOverrides:
           _bool(document, 'runtime_overrides', diagnostics) ?? false,
-      bidiIsolation: _bool(document, 'bidi_isolation', diagnostics) ?? false,
+      bidiIsolationMode: _bidiIsolation(document, diagnostics),
       extraKeys: _extraKeys(document, diagnostics),
-      ignoreDiagnostics: _ignoreDiagnostics(document, diagnostics),
+      ignoreDiagnostics: ignored.codes,
+      ignoreDiagnosticsForKeys: ignored.keyed,
       globalTranslations: globalTranslations,
       globalGetter: globalGetter,
       flutter: flutter,
@@ -656,12 +677,13 @@ final class L10nPlusConfig {
   /// A misspelled code and a code that always stops the build are both
   /// reported rather than accepted: silently keeping either would leave the
   /// project believing a warning is off when it is not.
-  static Set<String> _ignoreDiagnostics(
+  static ({Set<String> codes, List<KeyedIgnore> keyed}) _ignoreDiagnostics(
     YamlMap map,
     DiagnosticCollector diagnostics,
   ) {
+    const none = (codes: <String>{}, keyed: <KeyedIgnore>[]);
     final node = map['ignore_diagnostics'];
-    if (node == null) return const {};
+    if (node == null) return none;
     final span = map.nodes['ignore_diagnostics']?.span ?? map.span;
     if (node is! YamlList) {
       diagnostics.add(
@@ -674,19 +696,25 @@ final class L10nPlusConfig {
               '  ignore_diagnostics: [missing_plural_category]',
         ),
       );
-      return const {};
+      return none;
     }
 
     final codes = <String>{};
+    final keyed = <KeyedIgnore>[];
     for (final entry in node.nodes) {
       final value = entry.value;
+      if (value is YamlMap) {
+        final parsed = _keyedIgnore(value, entry.span, diagnostics);
+        if (parsed != null) keyed.add(parsed);
+        continue;
+      }
       if (value is! String) {
         diagnostics.add(
           Diagnostic.warning(
             code: 'invalid_config',
             message:
-                '"ignore_diagnostics" entries must be strings, not '
-                '"$value".',
+                '"ignore_diagnostics" entries must be codes or maps with '
+                '"code" and "keys", not "$value".',
             span: entry.span,
           ),
         );
@@ -713,7 +741,109 @@ final class L10nPlusConfig {
         ),
       );
     }
-    return codes;
+    return (codes: codes, keyed: keyed);
+  }
+
+  /// The fields an `ignore_diagnostics` map entry may have.
+  static const Set<String> _keyedIgnoreFields = {'code', 'keys', 'locales'};
+
+  /// One `ignore_diagnostics` entry of the form
+  /// `{code: missing_plural_category, keys: [a.b], locales: [ru]}`.
+  ///
+  /// Every mistake in it is reported and the entry dropped, never half
+  /// applied: an entry read as broader than it was written would silence
+  /// warnings the project did not mean to.
+  static KeyedIgnore? _keyedIgnore(
+    YamlMap map,
+    SourceSpan span,
+    DiagnosticCollector diagnostics,
+  ) {
+    void invalid({required String message, SourceSpan? at}) => diagnostics.add(
+      Diagnostic.warning(
+        code: 'invalid_config',
+        message: message,
+        span: at ?? span,
+        details:
+            'For example:\n'
+            '  ignore_diagnostics:\n'
+            '    - code: missing_plural_category\n'
+            '      keys: [cards.byCount]\n'
+            '      locales: [ru]  # optional, every locale without it',
+      ),
+    );
+
+    for (final key in map.keys) {
+      if (!_keyedIgnoreFields.contains(key)) {
+        invalid(
+          message:
+              'Unknown field "$key" in an "ignore_diagnostics" entry; expected '
+              'code, keys and optionally locales.',
+          at: map.nodes[key]?.span,
+        );
+        return null;
+      }
+    }
+
+    final code = map['code'];
+    if (code is! String) {
+      invalid(message: 'An "ignore_diagnostics" entry needs a "code".');
+      return null;
+    }
+    if (!DiagnosticCodes.suppressible.contains(code)) {
+      invalid(
+        message: DiagnosticCodes.alwaysErrors.contains(code)
+            ? 'Diagnostic "$code" is an error and cannot be ignored.'
+            : 'Unknown diagnostic code "$code".',
+        at: map.nodes['code']?.span,
+      );
+      return null;
+    }
+
+    final keys = _stringList(map['keys']);
+    if (keys == null || keys.isEmpty) {
+      invalid(
+        message:
+            'An "ignore_diagnostics" entry with a code needs "keys", a list '
+            'of full dotted keys. To ignore "$code" everywhere, list the code '
+            'alone.',
+        at: map.nodes['keys']?.span,
+      );
+      return null;
+    }
+
+    final locales = <L10nLocale>{};
+    final localesNode = map.nodes['locales'];
+    if (localesNode != null) {
+      final tags = _stringList(localesNode.value);
+      if (tags == null || tags.isEmpty) {
+        invalid(
+          message: '"locales" must be a list of locale tags.',
+          at: localesNode.span,
+        );
+        return null;
+      }
+      for (final tag in tags) {
+        final locale = L10nLocale.tryParse(tag);
+        if (locale == null) {
+          invalid(message: '"$tag" is not a locale tag.', at: localesNode.span);
+          return null;
+        }
+        locales.add(locale);
+      }
+    }
+
+    return KeyedIgnore(code, keys: keys.toSet(), locales: locales, span: span);
+  }
+
+  /// [value] as a list of strings, or `null` when it is anything else.
+  static List<String>? _stringList(Object? value) {
+    if (value is! YamlList) return null;
+    final strings = <String>[];
+    for (final item in value) {
+      if (item is! String) return null;
+      strings.add(item);
+    }
+    return strings;
   }
 
   /// Renders [codes] sorted, two per line, for a diagnostic's details.
@@ -838,6 +968,34 @@ final class L10nPlusConfig {
     return value;
   }
 
+  /// `bidi_isolation`: `true`, `false` or `rtl`.
+  ///
+  /// Anything else is an error rather than a warning, as a misspelled boolean
+  /// is: a typo that quietly turned isolation off would be found in a
+  /// screenshot.
+  static BidiIsolation _bidiIsolation(
+    YamlMap map,
+    DiagnosticCollector diagnostics,
+  ) {
+    final value = map['bidi_isolation'];
+    switch (value) {
+      case null || false:
+        return BidiIsolation.none;
+      case true:
+        return BidiIsolation.all;
+      case 'rtl':
+        return BidiIsolation.rightToLeft;
+    }
+    diagnostics.add(
+      Diagnostic.error(
+        code: 'invalid_config',
+        message: '"bidi_isolation" must be true, false or rtl, not "$value".',
+        span: map.nodes['bidi_isolation']?.span ?? map.span,
+      ),
+    );
+    return BidiIsolation.none;
+  }
+
   static bool? _bool(YamlMap map, String key, DiagnosticCollector diagnostics) {
     final value = map[key];
     if (value == null) return null;
@@ -868,3 +1026,23 @@ String resolveProjectPath(String root, String relative) =>
 /// Span pointing at the whole configuration file, used when no node fits.
 SourceSpan wholeFileSpan(Uri uri, String content) =>
     SourceFile.fromString(content, url: uri).span(0, 0);
+
+/// Which locales write interpolated values between bidi isolates.
+enum BidiIsolation {
+  /// None of them: `bidi_isolation: false`, the default.
+  none,
+
+  /// Every locale: `bidi_isolation: true`.
+  ///
+  /// A right to left name inside an English sentence is the same hazard seen
+  /// from the other side, and only this mode covers it.
+  all,
+
+  /// Only the locales written right to left: `bidi_isolation: rtl`.
+  ///
+  /// The isolates are invisible, so a test comparing a rendered message
+  /// against a literal has to carry them. This keeps them out of the left to
+  /// right locales, where most such tests are, at the cost of the case [all]
+  /// covers.
+  rightToLeft,
+}

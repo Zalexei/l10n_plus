@@ -17,6 +17,7 @@ import 'model/argument.dart';
 import 'model/dart_identifiers.dart';
 import 'model/localization_model.dart';
 import 'model/model_builder.dart';
+import 'nearest_key.dart';
 import 'overrides/override_schema.dart';
 import 'rich/rich_key.dart';
 import 'source/arb_source_parser.dart';
@@ -191,7 +192,10 @@ final class L10nPlusGenerator {
   /// generate from a configuration it had already reported as wrong.
   GenerationResult run({DiagnosticCollector? diagnostics}) {
     diagnostics = (diagnostics ?? DiagnosticCollector())
-      ..ignore(config.ignoreDiagnostics);
+      ..ignore(
+        config.ignoreDiagnostics,
+        forKeys: config.ignoreDiagnosticsForKeys,
+      );
     if (diagnostics.hasErrors) {
       return GenerationResult(
         diagnostics: diagnostics.diagnostics,
@@ -295,6 +299,71 @@ final class L10nPlusGenerator {
     ];
   }
 
+  /// Reports an `ignore_diagnostics` entry naming a key no message has.
+  ///
+  /// Only when the entry silenced nothing: a key a translation file has and
+  /// the base locale does not is not in the model either, and silencing its
+  /// `extra_key` is the entry working. What is left is a key that was renamed
+  /// or deleted, which would otherwise keep a line in the configuration that
+  /// silences nothing while reading as if it did.
+  void _checkKeyedIgnores(
+    LocalizationModel model,
+    DiagnosticCollector diagnostics,
+  ) {
+    for (final entry in diagnostics.localelessKeyedIgnores) {
+      diagnostics.add(
+        Diagnostic.warning(
+          code: 'unused_ignore',
+          message:
+              '"ignore_diagnostics" narrows ${entry.code} to locales, and '
+              '${entry.code} is not reported per locale.',
+          span: entry.span,
+          details:
+              'Only missing_plural_category and unused_plural_category name '
+              'their locale, so "locales" silences nothing here. Remove it to '
+              'silence ${entry.code} for these keys in every locale.',
+        ),
+      );
+    }
+
+    final unused = diagnostics.unusedKeyedIgnores.toList();
+    if (unused.isEmpty) return;
+    final paths = _pathsOf(model.root);
+    for (final (entry, key) in unused) {
+      if (paths.contains(key)) continue;
+      // An `extra_key` that is an error cannot be silenced, and the error
+      // already names the key; "no message has that key" would only confuse.
+      if (entry.code == 'extra_key' && config.extraKeys == ExtraKeys.error) {
+        continue;
+      }
+      final nearest = NearestKey.of(key, paths);
+      diagnostics.add(
+        Diagnostic.warning(
+          code: 'unused_ignore',
+          message:
+              '"ignore_diagnostics" lists "$key" for ${entry.code}, and no '
+              'message has that key.',
+          span: entry.span,
+          details:
+              '${nearest == null ? '' : 'Did you mean "$nearest"?\n'}'
+              'A renamed or deleted key leaves this entry silencing nothing. '
+              'Correct the key, or remove it from the entry.',
+        ),
+      );
+    }
+  }
+
+  /// The full key of every message, collection element and collection.
+  static Set<String> _pathsOf(NamespaceModel namespace) => {
+    for (final message in namespace.messages) message.path,
+    for (final collection in namespace.collections) ...[
+      collection.path,
+      for (final entry in collection.entries)
+        for (final value in entry.values) value.path,
+    ],
+    for (final child in namespace.children) ..._pathsOf(child),
+  };
+
   /// Every base locale message the last generation produced, flattened.
   static List<TranslationKey> _keysOf(
     NamespaceModel namespace, [
@@ -371,7 +440,10 @@ final class L10nPlusGenerator {
     // configuration into this collector — the builder does — must keep the
     // complaints about the configuration itself.
     diagnostics = (diagnostics ?? DiagnosticCollector())
-      ..ignore(config.ignoreDiagnostics);
+      ..ignore(
+        config.ignoreDiagnostics,
+        forKeys: config.ignoreDiagnosticsForKeys,
+      );
     final documents = _parseInputs(inputs, diagnostics);
     if (documents == null || diagnostics.hasErrors) {
       return GenerationResult(
@@ -556,6 +628,7 @@ final class L10nPlusGenerator {
     if (!config.bidiIsolation) {
       _checkBidiIsolation(model, diagnostics);
     }
+    _checkKeyedIgnores(model, diagnostics);
 
     final files = <GeneratedFile>[
       ...core,
@@ -652,7 +725,10 @@ final class L10nPlusGenerator {
             '  bidi_isolation: true\n'
             'It writes U+2068 and U+2069 around each interpolated value, so a '
             'test comparing a rendered message against a literal has to carry '
-            'them too. If that trade is not yours to make, say so:\n'
+            'them too. To keep them out of the left to right locales, where '
+            'most such tests are:\n'
+            '  bidi_isolation: rtl\n'
+            'If neither trade is yours to make, say so:\n'
             '  ignore_diagnostics: [bidi_isolation_off]',
       ),
     );

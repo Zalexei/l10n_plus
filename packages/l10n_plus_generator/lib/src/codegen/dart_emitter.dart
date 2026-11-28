@@ -1376,7 +1376,7 @@ DateFormat ${IntlFormatters.dateFormatHelper}(
       final body = translated ?? message.bodies[model.baseLocale.tag];
       if (body == null) continue; // Reported by the validator.
       final source = translated == null ? model.baseLocale : locale;
-      final context = _MessageContext(message, source);
+      final context = _MessageContext(message, source, target: locale);
       buffer.writeln('  @override');
       if (translated == null) {
         buffer.writeln(
@@ -1476,7 +1476,7 @@ DateFormat ${IntlFormatters.dateFormatHelper}(
           final body = translated ?? value.bodies[model.baseLocale.tag];
           if (body == null) continue; // Reported by the validator.
           final source = translated == null ? model.baseLocale : locale;
-          final context = _MessageContext(value, source);
+          final context = _MessageContext(value, source, target: locale);
 
           if (config.runtimeOverrides) {
             final name = _elementMember(collection, entry, value);
@@ -1705,8 +1705,8 @@ DateFormat ${IntlFormatters.dateFormatHelper}(
       // `{gender}` instead of the runtime rendering it.
       if (argument.selectEnum != null) continue;
       final value = _argumentValue(context, argument, body);
-      values[argument.name] = config.bidiIsolation
-          ? _isolatedLiteral(value)
+      values[argument.name] = _isolates(context)
+          ? _isolatedLiteral(value, context)
           : value;
     }
 
@@ -1721,7 +1721,9 @@ DateFormat ${IntlFormatters.dateFormatHelper}(
               locale: context.locale,
               parameter: name,
             );
-      values['#'] = config.bidiIsolation ? _isolatedLiteral(value) : value;
+      values['#'] = _isolates(context)
+          ? _isolatedLiteral(value, context)
+          : value;
     }
 
     for (final node in body.nodes) {
@@ -1792,7 +1794,8 @@ DateFormat ${IntlFormatters.dateFormatHelper}(
   };
 
   /// [interpolation] between the bidi isolates, when the option is on.
-  String _isolate(String interpolation) => config.bidiIsolation
+  String _isolate(String interpolation, _MessageContext context) =>
+      _isolates(context)
       ? '$_firstStrongIsolate$interpolation$_popDirectionalIsolate'
       : interpolation;
 
@@ -1807,8 +1810,20 @@ DateFormat ${IntlFormatters.dateFormatHelper}(
       : '\${$expression}';
 
   /// [expression] as a string literal holding nothing but its isolated value.
-  String _isolatedLiteral(String expression) =>
-      "'${_isolate(_interpolation(expression))}'";
+  String _isolatedLiteral(String expression, _MessageContext context) =>
+      "'${_isolate(_interpolation(expression), context)}'";
+
+  /// Whether values interpolated into [context]'s message are isolated.
+  ///
+  /// Decided on the locale whose class the message is emitted into, not the
+  /// locale its text came from: an untranslated message in the Hebrew class
+  /// renders English words on a Hebrew screen, and that is exactly where a
+  /// value needs isolating.
+  bool _isolates(_MessageContext context) => switch (config.bidiIsolationMode) {
+    BidiIsolation.none => false,
+    BidiIsolation.all => true,
+    BidiIsolation.rightToLeft => context.target.locale.isRightToLeft,
+  };
 
   /// Every message by dotted path, with the namespace that declares it.
   ///
@@ -1922,7 +1937,7 @@ DateFormat ${IntlFormatters.dateFormatHelper}(
   }) {
     if (body.nodes.isEmpty) return "''";
 
-    final isolateAlone = inSpan && config.bidiIsolation;
+    final isolateAlone = inSpan && _isolates(context);
     if (body.nodes.length == 1) {
       final node = body.nodes.single;
       if (node is LiteralNode) return _stringLiteral(node.value);
@@ -1975,12 +1990,12 @@ DateFormat ${IntlFormatters.dateFormatHelper}(
               locale: context.locale,
               parameter: argument.dartName,
             );
-            buffer.write(_isolate('\${$call}'));
+            buffer.write(_isolate('\${$call}', context));
           } else {
             final name = context.parameterName(node.name);
             buffer.write(
-              config.bidiIsolation
-                  ? _isolate(_interpolation(name))
+              _isolates(context)
+                  ? _isolate(_interpolation(name), context)
                   : _interpolate(name, body.nodes, index),
             );
           }
@@ -1993,11 +2008,11 @@ DateFormat ${IntlFormatters.dateFormatHelper}(
               locale: context.locale,
               parameter: value,
             );
-            buffer.write(_isolate('\${$call}'));
+            buffer.write(_isolate('\${$call}', context));
           } else {
             buffer.write(
-              config.bidiIsolation
-                  ? _isolate(_interpolation(value))
+              _isolates(context)
+                  ? _isolate(_interpolation(value), context)
                   : _interpolate(value, body.nodes, index),
             );
           }
@@ -2268,13 +2283,21 @@ DateFormat ${IntlFormatters.dateFormatHelper}(
 
 /// Per message emission state: parameter lookup and generated helpers.
 final class _MessageContext {
-  _MessageContext(this.message, this.locale);
+  _MessageContext(this.message, this.locale, {required this.target});
 
   /// The message being emitted.
   final MessageModel message;
 
-  /// The locale being emitted.
+  /// The locale whose text, plural rules and formats are being emitted.
+  ///
+  /// The base locale for an untranslated message, which renders as the base
+  /// locale renders it.
   final LocaleModel locale;
+
+  /// The locale whose class the message is emitted into.
+  ///
+  /// The same as [locale] unless the message is untranslated there.
+  final LocaleModel target;
 
   /// Source of private helper methods generated for nested choices.
   final List<String> helpers = [];

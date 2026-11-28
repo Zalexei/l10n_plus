@@ -26,6 +26,19 @@ What it adds:
   your configuration.
 * `Locale` interop, and system-locale following.
 
+A "System / English / Русский" settings screen is one call, with `null` for
+"System":
+
+```dart
+// On start up: a code the app no longer supports parses to null = System.
+controller.selectLocale(AppLocale.tryParse(prefs.getString('locale') ?? ''));
+
+// On a tap:
+controller.selectLocale(choice); // AppLocale.ru pins it, null follows the OS
+```
+
+`useSystemLocale()` with no argument reads the platform's locales itself.
+
 There is deliberately **no `LocalizationsDelegate`**: `L10nScope` is already a
 single source of truth, and a delegate would create a second path to the same
 state. Add `GlobalMaterialLocalizations.delegates` for Flutter's own widgets —

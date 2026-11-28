@@ -164,6 +164,135 @@ void main() {
     });
   });
 
+  group('bidi_isolation: rtl', () {
+    // The isolates are invisible, so every test comparing an English or a
+    // Russian string to a literal had to carry them, and projects with one
+    // Hebrew locale turned the option off and lost it where it mattered.
+    final rtl = _plain.replaceFirst(
+      'flutter:',
+      'bidi_isolation: rtl\nflutter:',
+    );
+    final rtlFilled = rtl.replaceFirst(
+      'flutter:',
+      'fill_missing_from_base: true\nflutter:',
+    );
+
+    /// The members of the class generated for [suffix] (`En`, `He`).
+    String classOf(String source, String suffix) {
+      final start = RegExp('class \\w*$suffix\\b').firstMatch(source)!.start;
+      final next = source.indexOf(
+        RegExp(r'\n(final |abstract |)class '),
+        start,
+      );
+      return source.substring(start, next == -1 ? source.length : next);
+    }
+
+    test('isolates in the right to left locale only', () {
+      final source = _source(
+        runGenerator({
+          'en.json': '{"a": "Hi {name}"}',
+          'he.json': '{"a": "שלום {name}"}',
+        }, configYaml: rtl),
+      );
+      expect(classOf(source, 'En'), contains(r"'Hi $name'"));
+      expect(classOf(source, 'En'), isNot(contains(fsi)));
+      expect(classOf(source, 'He'), contains("$fsi\$name$pdi"));
+    });
+
+    test('isolates an untranslated message on the Hebrew screen', () {
+      // Untranslated, the message renders the base locale's words — inside
+      // the Hebrew class, on a Hebrew screen, which is where the value needs
+      // isolating. Deciding on the text's locale would miss exactly this.
+      final source = _source(
+        runGenerator({
+          'en.json': '{"a": "Hi {name}", "b": "x"}',
+          'he.json': '{"b": "y"}',
+        }, configYaml: rtlFilled),
+      );
+      expect(classOf(source, 'He'), contains("'Hi $fsi\$name$pdi'"));
+      expect(classOf(source, 'En'), isNot(contains(fsi)));
+    });
+
+    test('isolates a rich span in Hebrew only', () {
+      final source = _source(
+        runGenerator({
+          'en.json': '{"a(rich)": "Read <b>{name}</b> now"}',
+          'he.json': '{"a(rich)": "קרא <b>{name}</b> עכשיו"}',
+        }, configYaml: rtl),
+      );
+      expect(classOf(source, 'En'), contains(r"L10nTextSpan(name)"));
+      expect(
+        classOf(source, 'He'),
+        contains("L10nTagSpan('b', [L10nTextSpan('$fsi\$name$pdi')])"),
+      );
+    });
+
+    test('fills overrides isolated in Hebrew only, same fingerprint', () {
+      const project = {
+        'en.json': '{"a": "Hi {name}"}',
+        'he.json': '{"a": "שלום {name}"}',
+      };
+      final withOverrides = '${rtl}runtime_overrides: true\n';
+      final source = _source(runGenerator(project, configYaml: withOverrides));
+      expect(classOf(source, 'He'), contains("{'name': '$fsi\$name$pdi'}"));
+      expect(classOf(source, 'En'), contains("{'name': name}"));
+
+      String fingerprint(String configYaml, String tag) =>
+          OverrideFingerprint.of(
+            runGenerator(
+              project,
+              configYaml: configYaml,
+            ).overrides.forLocale(tag)!,
+          );
+      for (final tag in ['en', 'he']) {
+        expect(fingerprint(withOverrides, tag), fingerprint(_overrides, tag));
+      }
+    });
+
+    test('generates the same code as true for a right to left project', () {
+      const hebrew = {'he.json': '{"a": "שלום {name} בוקר"}'};
+      expect(
+        _source(
+          runGenerator(
+            hebrew,
+            configYaml: _hebrew().replaceFirst(
+              'flutter:',
+              'bidi_isolation: rtl\nflutter:',
+            ),
+          ),
+        ),
+        _source(runGenerator(hebrew, configYaml: _hebrew(isolation: true))),
+      );
+    });
+
+    test('silences the warning about having it off', () {
+      expect(
+        codesOf(
+          runGenerator({
+            'en.json': '{"a": "Hi {name}"}',
+            'he.json': '{"a": "שלום {name}"}',
+          }, configYaml: rtl),
+        ),
+        isNot(contains('bidi_isolation_off')),
+      );
+    });
+
+    test('refuses any other value, as an error', () {
+      final result = runGenerator(
+        {'en.json': '{"a": "Hi {name}"}'},
+        configYaml: _plain.replaceFirst(
+          'flutter:',
+          'bidi_isolation: rlt\nflutter:',
+        ),
+      );
+      final report = result.diagnostics.firstWhere(
+        (d) => d.code == 'invalid_config',
+      );
+      expect(report.severity, Severity.error);
+      expect(report.message, contains('true, false or rtl'));
+    });
+  });
+
   group('the warning about having it off', () {
     const hebrew = {'he.json': '{"a": "שלום {name} בוקר"}'};
 
@@ -176,6 +305,7 @@ void main() {
       expect(report.severity, Severity.warning);
       expect(report.message, contains('he'));
       expect(report.details, contains('bidi_isolation: true'));
+      expect(report.details, contains('bidi_isolation: rtl'));
       expect(report.details, contains('ignore_diagnostics'));
     });
 

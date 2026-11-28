@@ -662,6 +662,7 @@ abstract final class CrossLocaleValidator {
                 '${locale.locale.toFileTag()}.',
             span: plural.span,
             translationKey: message.path,
+            locale: locale.locale,
             details:
                 '${found.tag} uses: '
                 '${_sortedCategories(supported).join(', ')}.\n'
@@ -680,6 +681,7 @@ abstract final class CrossLocaleValidator {
                 'never match in ${locale.locale.toFileTag()}.',
             span: plural.span,
             translationKey: message.path,
+            locale: locale.locale,
             details:
                 '${locale.locale.language} only uses: '
                 '${_sortedCategories(supported).join(', ')}.',

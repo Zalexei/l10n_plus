@@ -4,8 +4,9 @@
 /// shipped inside an application.
 library;
 
-export 'src/config.dart' show FlutterConfig, L10nPlusConfig;
-export 'src/diagnostic.dart' show Diagnostic, DiagnosticCollector, Severity;
+export 'src/config.dart' show BidiIsolation, FlutterConfig, L10nPlusConfig;
+export 'src/diagnostic.dart'
+    show Diagnostic, DiagnosticCollector, KeyedIgnore, Severity;
 export 'src/interchange/bundle.dart'
     show InterchangeBundle, InterchangeEntry, InterchangeFormat;
 export 'src/interchange/catalog.dart'

@@ -1,3 +1,4 @@
+import 'package:l10n_plus/l10n_plus.dart' show L10nLocale;
 import 'package:source_span/source_span.dart';
 
 /// How bad a [Diagnostic] is.
@@ -22,6 +23,7 @@ final class Diagnostic {
     required this.message,
     this.span,
     this.translationKey,
+    this.locale,
     this.details,
   });
 
@@ -31,6 +33,7 @@ final class Diagnostic {
     required String message,
     SourceSpan? span,
     String? translationKey,
+    L10nLocale? locale,
     String? details,
   }) : this(
          severity: Severity.error,
@@ -38,6 +41,7 @@ final class Diagnostic {
          message: message,
          span: span,
          translationKey: translationKey,
+         locale: locale,
          details: details,
        );
 
@@ -47,6 +51,7 @@ final class Diagnostic {
     required String message,
     SourceSpan? span,
     String? translationKey,
+    L10nLocale? locale,
     String? details,
   }) : this(
          severity: Severity.warning,
@@ -54,6 +59,7 @@ final class Diagnostic {
          message: message,
          span: span,
          translationKey: translationKey,
+         locale: locale,
          details: details,
        );
 
@@ -71,6 +77,12 @@ final class Diagnostic {
 
   /// Dotted translation key the problem belongs to, when known.
   final String? translationKey;
+
+  /// The locale the problem is in, when it is about one locale.
+  ///
+  /// What an `ignore_diagnostics` entry with `locales:` matches against, so a
+  /// warning that names no locale is never silenced by one that lists some.
+  final L10nLocale? locale;
 
   /// Additional lines explaining the expectation versus what was found.
   final String? details;
@@ -124,6 +136,14 @@ final class DiagnosticCollector {
 
   final List<Diagnostic> _diagnostics = [];
   final Set<String> _ignored;
+  final List<KeyedIgnore> _keyed = [];
+
+  /// The `(entry, key)` pairs of [_keyed] that dropped at least one warning.
+  final Set<(KeyedIgnore, String)> _keyedHits = {};
+
+  /// Entries of [_keyed] whose `locales` met a warning that names no locale,
+  /// and so could not narrow it.
+  final Set<KeyedIgnore> _localeless = {};
   int _ignoredCount = 0;
 
   /// All diagnostics reported so far, in report order.
@@ -143,7 +163,64 @@ final class DiagnosticCollector {
   /// Called once the configuration has been read. Diagnostics added before
   /// that — the complaints about the configuration itself — are kept, so a
   /// broken `ignore_diagnostics` cannot hide the report that says so.
-  void ignore(Iterable<String> codes) => _ignored.addAll(codes);
+  ///
+  /// [forKeys] drops a warning only for the keys, and optionally the locales,
+  /// an entry names: for the one message where a warning is a decision rather
+  /// than a mistake, without silencing the code for every other message.
+  void ignore(
+    Iterable<String> codes, {
+    Iterable<KeyedIgnore> forKeys = const [],
+  }) {
+    _ignored.addAll(codes);
+    // Armed twice when `run` hands its collector to `generate`; the same
+    // entry twice would report the same unused key twice.
+    for (final entry in forKeys) {
+      if (!_keyed.contains(entry)) _keyed.add(entry);
+    }
+  }
+
+  /// Each key of an [ignore] `forKeys` entry that has not dropped anything.
+  ///
+  /// Read once a whole run has finished: an entry for a key that was renamed,
+  /// or for a plural that has since been completed, silences nothing, and a
+  /// project believing a warning is off when it is not is the failure the
+  /// project-wide list already refuses to allow.
+  Iterable<(KeyedIgnore, String)> get unusedKeyedIgnores => [
+    for (final entry in _keyed)
+      for (final key in entry.keys)
+        if (!_keyedHits.contains((entry, key))) (entry, key),
+  ];
+
+  /// Entries whose `locales` could not apply, because the warning they name
+  /// is not reported per locale: as written they silence nothing.
+  Iterable<KeyedIgnore> get localelessKeyedIgnores => _localeless;
+
+  bool _ignoredForKey(Diagnostic diagnostic) {
+    final key = diagnostic.translationKey;
+    if (key == null) return false;
+    for (final entry in _keyed) {
+      if (entry.code != diagnostic.code || !entry.keys.contains(key)) continue;
+      if (entry.locales.isNotEmpty) {
+        final locale = diagnostic.locale;
+        if (locale == null) {
+          _localeless.add(entry);
+          continue;
+        }
+        if (!entry.locales.any((listed) => _covers(listed, locale))) continue;
+      }
+      _keyedHits.add((entry, key));
+      return true;
+    }
+    return false;
+  }
+
+  /// Whether [listed] names [locale]: exactly, or as its language alone, so
+  /// `ru` covers a `ru_RU` file the way a reader of the entry would expect.
+  static bool _covers(L10nLocale listed, L10nLocale locale) =>
+      listed == locale ||
+      (listed.script == null &&
+          listed.country == null &&
+          listed.language == locale.language);
 
   /// Reports [diagnostic], unless it is an ignored warning.
   void add(Diagnostic diagnostic) {
@@ -151,7 +228,7 @@ final class DiagnosticCollector {
     // code which is a warning in one configuration and an error in another
     // can be ignored in its warning form only.
     if (diagnostic.severity == Severity.warning &&
-        _ignored.contains(diagnostic.code)) {
+        (_ignored.contains(diagnostic.code) || _ignoredForKey(diagnostic))) {
       _ignoredCount++;
       return;
     }
@@ -160,6 +237,43 @@ final class DiagnosticCollector {
 
   /// Reports every diagnostic of [diagnostics].
   void addAll(Iterable<Diagnostic> diagnostics) => diagnostics.forEach(add);
+}
+
+/// An `ignore_diagnostics` entry that names keys:
+///
+/// ```yaml
+/// ignore_diagnostics:
+///   - code: missing_plural_category
+///     keys: [cards.byCount]
+///     locales: [ru]
+/// ```
+final class KeyedIgnore {
+  /// Creates an entry.
+  ///
+  /// [code] is positional so that the registry test, which reads codes from
+  /// the source after `code:`, does not take the field names that follow for
+  /// codes.
+  KeyedIgnore(
+    this.code, {
+    required Set<String> keys,
+    Set<L10nLocale> locales = const {},
+    this.span,
+  }) : keys = Set.unmodifiable(keys),
+       locales = Set.unmodifiable(locales);
+
+  /// The warning code dropped.
+  final String code;
+
+  /// Full dotted keys the warning is dropped for.
+  final Set<String> keys;
+
+  /// The locales it is dropped in; empty means every locale.
+  ///
+  /// Only a warning that names its locale can match a non-empty set.
+  final Set<L10nLocale> locales;
+
+  /// Where the entry is, for the report that it silenced nothing.
+  final SourceSpan? span;
 }
 
 /// Every diagnostic code the generator can report.
@@ -287,6 +401,7 @@ abstract final class DiagnosticCodes {
     'unplaceable_key',
     'unrecognized_file_name',
     'unsupported_optional_parameter',
+    'unused_ignore',
     'unused_key',
     'unused_placeholder_declaration',
     'unused_plural_category',

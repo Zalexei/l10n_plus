@@ -52,6 +52,29 @@ flutter:
   enabled: false
 ''';
 
+  test('unused applies ignore_diagnostics, for named keys too', () {
+    // The scan reports outside the collector generation armed, so a listed
+    // unused_key used to be reported anyway.
+    Directory(p.join(root.path, 'lib')).createSync();
+    write('lib/main.dart', 'void main() => print(l10n.a);\n');
+    write('translations/en.json', '{"a": "A", "b": "B", "c": "C"}');
+    write(
+      'l10n_plus.yaml',
+      '${goodConfig}ignore_diagnostics:\n'
+          '  - code: unused_key\n'
+          '    keys: [b]\n',
+    );
+    final some = run('unused');
+    expect(some.exitCode, isNot(0));
+    expect('${some.stderr}', contains('1 ignored'));
+    expect('${some.stdout}${some.stderr}', isNot(contains('"b"')));
+
+    write('l10n_plus.yaml', '${goodConfig}ignore_diagnostics: [unused_key]\n');
+    final none = run('unused');
+    expect(none.exitCode, 0, reason: '${none.stdout}${none.stderr}');
+    expect('${none.stdout}', contains('2 ignored'));
+  });
+
   test('a clean project exits zero and writes', () {
     write('l10n_plus.yaml', goodConfig);
     write('translations/en.json', '{"a": "A"}');

@@ -1,6 +1,7 @@
 import 'dart:ui' show TextDirection;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show WidgetsFlutterBinding;
 import 'package:l10n_plus/l10n_plus.dart';
 
 import 'flutter_locale.dart';
@@ -133,11 +134,52 @@ final class L10nController<L extends AppLocaleBase, T extends BaseTranslations>
   /// Follows the operating system locale again.
   ///
   /// [systemLocales] is the platform's preferred locale list, most preferred
-  /// first. [L10nScope] keeps it up to date automatically.
-  void useSystemLocale(List<L10nLocale> systemLocales) {
+  /// first. Omit it and the controller reads
+  /// `WidgetsFlutterBinding.ensureInitialized().platformDispatcher.locales`
+  /// itself — the same read the generated `create<Class>Controller` makes, and
+  /// the one `tester.platformDispatcher.localesTestValue` substitutes in a
+  /// widget test. After that [L10nScope] keeps it up to date automatically.
+  ///
+  /// Supersedes a [setLocaleAsync] still waiting for its chunk.
+  void useSystemLocale([List<L10nLocale>? systemLocales]) {
+    final resolved =
+        systemLocales ??
+        [
+          for (final locale
+              in WidgetsFlutterBinding.ensureInitialized()
+                  .platformDispatcher
+                  .locales)
+            locale.toL10nLocale(),
+        ];
     _request++;
     _followSystem = true;
-    _set(_resolveSystem(systemLocales));
+    _set(_resolveSystem(resolved));
+  }
+
+  /// Applies a choice from a "System / English / Русский" settings screen.
+  ///
+  /// A non-null [locale] is [setLocale]: that locale, pinned. `null` is
+  /// [useSystemLocale]: follow the operating system, read from the platform
+  /// now and tracked from then on. So the stored choice goes straight in:
+  ///
+  /// ```dart
+  /// final storedCode = prefs.getString('locale') ?? ''; // '' = System
+  /// controller.selectLocale(AppLocale.tryParse(storedCode));
+  /// ```
+  ///
+  /// A stored code the app no longer supports — a language dropped in a later
+  /// release — parses to `null` and therefore means "follow the system", which
+  /// is what a user whose language disappeared should get.
+  ///
+  /// Synchronous, like [setLocale]: a deferred locale switches now and
+  /// repaints when its chunk lands. Either way it supersedes a
+  /// [setLocaleAsync] still waiting for its chunk.
+  void selectLocale(L? locale) {
+    if (locale != null) {
+      setLocale(locale);
+    } else {
+      useSystemLocale();
+    }
   }
 
   /// Called by [L10nScope] when the platform locales change.

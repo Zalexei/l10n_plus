@@ -1253,8 +1253,12 @@ likely to have.
 * **Nothing isolates the text an override supplies**, only the values put into
   it. A bundle whose own words mix directions is the translator's business, and
   there is no build step that could know.
-* **The option is all or nothing per project.** A team that wants isolation in
-  Hebrew and not in English has to take both.
+* ~~**The option is all or nothing per project.**~~ **Closed by
+  `bidi_isolation: rtl`**, asked for by the first application that adopted the
+  library: its Hebrew locale existed for right-to-left checks, every English
+  and Russian test compared plain strings, and the only way out had been to
+  turn isolation off — losing it exactly in Hebrew. The mode decides per
+  generated class, so an untranslated message on a Hebrew screen is isolated.
 * **No runtime helper to strip the isolates**, so a test that compares a
   rendered message against a literal writes them itself. A one-line
   `String.replaceAll` in the project's test helpers is the whole workaround,
