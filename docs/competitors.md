@@ -1,6 +1,7 @@
 # Where `l10n_plus` stands against the alternatives
 
-Researched 2026-10-31. Figures for other packages come from the pub.dev API
+Researched 2026-10-31; the `l10n_plus` rows of the first table re-read from
+pub.dev on 2026-12-10, after it was published. Figures for other packages come from the pub.dev API
 and each project's own source on that date; figures for `l10n_plus` come from
 commands run against this working tree. Every row that says something is
 missing was checked in the source, not inferred from a README.
@@ -19,10 +20,10 @@ on a gap.
 | | `l10n_plus` | `slang` 4.19.2 | official `gen_l10n` | `easy_localization` 3.0.8 | `i18n_extension` 16.0.1 | `flutter_i18n` 0.37.1 |
 | --- | --- | --- | --- | --- | --- | --- |
 | Approach | typed codegen | typed codegen | typed codegen | runtime, string keys | runtime, English-as-key | runtime, string keys |
-| Published | **not on pub.dev** | 2026-09-12 | ships with Flutter | 2025-07-24 | 2026-10-02 | 2025-12-18 |
-| Likes | — | 794 | n/a | **3 843** | 374 | 204 |
-| Downloads / 30 d | — | **378 994** | n/a | 333 933 | 79 930 | 28 467 |
-| Maintenance | one author, pre-release | one author, Codeberg + stale GitHub tracker | Flutter team | owner: "not actively maintained", ~196 open | active, 5 open | quiet, 1 open |
+| Published | 2026-11-06 (0.1.0), latest 2026-11-28 | 2026-09-12 | ships with Flutter | 2025-07-24 | 2026-10-02 | 2025-12-18 |
+| Likes | 0 | 794 | n/a | **3 843** | 374 | 204 |
+| Downloads / 30 d | 233 – 600 per package | **378 994** | n/a | 333 933 | 79 930 | 28 467 |
+| Maintenance | one author, 0.1.x, 160/160 pub points | one author, Codeberg + stale GitHub tracker | Flutter team | owner: "not actively maintained", ~196 open | active, 5 open | quiet, 1 open |
 
 Two corrections to the usual picture of this market:
 
@@ -114,7 +115,7 @@ config lines rather than 1.
 | Asset obfuscation | N | Y | N | N |
 | Typed locale enum + typed switching | Y | Y | **N** | ~ |
 | Works without `BuildContext` | Y (`forLocale` / `of`) | Y (static `t`) | ~ undocumented | Y |
-| Ambient "current translations" | **N** (deferred on purpose) | Y | N | Y |
+| Ambient "current translations" | Y — opt-in (`global_translations`), a snapshot | Y | N | Y |
 | Pure-Dart / server | Y | Y | **N** | N |
 | Deterministic, diff-stable output | **Y — byte-identical, formatted** | **N** — `Built on` timestamp dirties git; flat map causes merge conflicts | ~ | n/a |
 | `const` namespace accessors | **Y — allocation-free, 3.8 ns** | N (`late final`, open request) | ~ | n/a |
@@ -123,7 +124,7 @@ config lines rather than 1.
 | TMS integration | Y — ARB and CSV export/import | ~ CSV, Weblate docs, MCP | **Y — ARB is the universal format** | ~ |
 | RTL helpers | **Y — direction per locale, warned when the fill crosses it** | N | Y (framework delegate) | ~ |
 | Bidi isolation of interpolated values | **Y — `\u{2068}`/`\u{2069}` in the literal, opt in, warned about** | N | N | N |
-| Published, community, Stack Overflow | **N** | Y | Y | Y |
+| Published, community, Stack Overflow | ~ published, no community yet | Y | Y | Y |
 
 Counting the verdicts over the 47 comparable rows — with
 [`evaluation/tally.py`](../evaluation/tally.py), which is committed this time
@@ -136,7 +137,7 @@ python3 evaluation/tally.py
 
 | | `Y` | `~` | `N` |
 | --- | --- | --- | --- |
-| `l10n_plus` | **38** | 4 | 5 |
+| `l10n_plus` | **39** | 5 | 3 |
 | `slang` | **31** | 6 | 10 |
 | `gen_l10n` | 12 | 10 | 25 |
 | `easy_localization` | 8 | 12 | 27 |
@@ -283,6 +284,12 @@ and on its own, because it is the only one that touches the runtime:
 4. **Region affinity**, as described above: the generic locale first by
    guarantee, then script agreement, then the tag. No CLDR affinity table, and
    said out loud.
+5. **An ambient accessor**, `AppLocalizations.current`, opt-in through
+   `global_translations`. A snapshot the controller keeps in step with the
+   screen, never `null`, not a subscription.
+6. **Published.** All four packages on pub.dev since 2026-11-06. Those two
+   moved two rows of the matrix: 38 `Y` became 39, 4 `~`
+   became 5, 5 `N` became 3.
 
 ## 6. Where we are still behind, in priority order
 
@@ -296,11 +303,11 @@ and on its own, because it is the only one that touches the runtime:
    `easy_localization` has `@.upper:key`. Both were refused with the reason
    written down rather than left unimplemented, which is a smaller gap than it
    was, but it is still theirs.
-5. **No ambient context-free accessor** (deferred deliberately, with the
-   footgun written down), **no asset obfuscation**, **no IDE plugin**, and no
-   Material/Cupertino strings of our own.
-6. **Nothing published on pub.dev** — no community, no Stack Overflow answer,
-   no name. Unchanged by any of the above, and still the largest gap of all.
+5. **No asset obfuscation**, **no IDE plugin**, and no Material/Cupertino
+   strings of our own.
+6. **No community yet.** On pub.dev since 2026-11-06, with full pub points,
+   but no likes, no Stack Overflow answer and no name. Still the largest gap
+   of all, and the one no feature closes.
 
 ~~**No linked translations**, therefore no two plurals in one sentence.~~
 **Closed in Milestone 33.** It was the first item on this list for every
