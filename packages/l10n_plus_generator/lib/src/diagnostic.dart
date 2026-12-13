@@ -334,6 +334,7 @@ abstract final class DiagnosticCodes {
     'link_cycle',
     'link_to_rich',
     'missing_base_locale',
+    'missing_config',
     'missing_fallback_locale',
     'missing_input_directory',
     'missing_override_fingerprint',

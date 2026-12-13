@@ -20,10 +20,14 @@ enum ExtraKeys {
 /// Flutter specific generation options.
 final class FlutterConfig {
   /// Creates Flutter options.
-  const FlutterConfig({this.enabled = true, this.contextExtension = 'l10n'});
+  const FlutterConfig({this.enabled, this.contextExtension = 'l10n'});
 
   /// Whether to emit the Flutter glue file.
-  final bool enabled;
+  ///
+  /// `null`, the default, leaves it to the project: the glue is generated when
+  /// `pubspec.yaml` depends on `flutter`, and when there is no pubspec to
+  /// read. A Dart project then needs no line to turn it off.
+  final bool? enabled;
 
   /// Name of the `BuildContext` getter, e.g. `l10n` for `context.l10n`.
   final String contextExtension;
@@ -353,7 +357,7 @@ final class L10nPlusConfig {
     var flutter = const FlutterConfig();
     if (flutterNode is YamlMap) {
       flutter = FlutterConfig(
-        enabled: _bool(flutterNode, 'enabled', diagnostics) ?? true,
+        enabled: _bool(flutterNode, 'enabled', diagnostics),
         contextExtension:
             _string(flutterNode, 'context_extension', diagnostics) ?? 'l10n',
       );

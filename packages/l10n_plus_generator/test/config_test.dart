@@ -21,7 +21,8 @@ void main() {
     expect(config.baseLocale, const L10nLocale('en'));
     expect(config.fallbackLocale, const L10nLocale('en'));
     expect(config.className, 'AppLocalizations');
-    expect(config.flutter.enabled, isTrue);
+    // Left to the pubspec, see flutter_dependency_test.dart.
+    expect(config.flutter.enabled, isNull);
     expect(config.flutter.contextExtension, 'l10n');
     expect(result.diagnostics, isEmpty);
   });

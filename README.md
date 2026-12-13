@@ -23,18 +23,40 @@ fails the build, not the app.
 
 ## Getting started
 
-`pubspec.yaml`:
+```bash
+dart pub add dev:l10n_plus_generator
+dart run l10n_plus_generator init
+```
+
+`init` adds `l10n_plus_flutter` (`l10n_plus` in a Dart project), writes
+`translations/en.json` when the project has no translations yet, generates,
+and prints the lines that go into `main.dart`. Done by hand, that is:
 
 ```yaml
 dependencies:
-  l10n_plus: ^0.1.0
-  l10n_plus_flutter: ^0.1.0
+  l10n_plus_flutter: ^0.1.0   # re-exports l10n_plus; a Dart project adds l10n_plus
 
 dev_dependencies:
   l10n_plus_generator: ^0.1.0
 ```
 
-`l10n_plus.yaml` in the project root:
+**No configuration file is needed** for the CLI. Without `l10n_plus.yaml`,
+its commands read the first of `translations/`, `assets/translations/`,
+`assets/i18n/`, `assets/l10n/`, `lib/l10n/`, `i18n/` and `l10n/` that holds
+translations, and say in one line what they decided:
+
+- the files: one per locale (`en.json`), one directory per locale
+  (`en/common.json`, each file a namespace), or one per locale behind a
+  shared prefix (`app_en.arb`);
+- the base locale: the one with the most messages, so a translation you have
+  just started never becomes the base. On a tie `en` wins; a tie without
+  `en` is an error that asks, rather than a guess.
+
+Everything else is a default. `build_runner` still needs `l10n_plus.yaml`:
+without one the builder writes nothing and says so.
+
+To change a default, write `l10n_plus.yaml` in the project root. Only
+`base_locale` is required; the rest, with their defaults:
 
 ```yaml
 input_directory: translations
@@ -78,12 +100,13 @@ ignore_diagnostics: []
 global_translations: false
 # global_getter: t
 
-# The Flutter glue: L10nScope, the controller, context.l10n. On by default,
-# because most projects are Flutter projects. A Dart project turns it off —
-# the glue imports package:flutter, so a Dart project that leaves it on gets
-# a missing_flutter_dependency warning rather than a file it cannot compile.
+# The Flutter glue: L10nScope, the controller, context.l10n. Left out, it is
+# generated when pubspec.yaml depends on flutter, so a Dart project needs no
+# line here. Set it to force either way; on in a project without Flutter, it
+# is a missing_flutter_dependency warning rather than a file that cannot
+# compile.
 flutter:
-  enabled: true
+  # enabled: true
   context_extension: l10n
 ```
 

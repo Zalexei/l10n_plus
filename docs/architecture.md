@@ -1068,20 +1068,21 @@ create a second path to the same state. Apps still add
 `GlobalMaterialLocalizations.delegates` for Flutter's *own* widgets — that is
 not this library's job, and the example shows it.
 
-### The Flutter glue is on by default, and says when it cannot compile
+### The Flutter glue follows the pubspec, and says when it cannot compile
 
-`flutter.enabled` defaults to on, because most projects are Flutter projects
-and a default that has to be switched on is a default that gets filed as a
-bug. The cost falls on the other kind of project: a Dart consumer writing the
-shortest configuration the CLI accepts used to get a second generated file
-built out of `BuildContext` and `L10nScope`, and a screen of analyzer errors
-in a file it never wrote.
+`flutter.enabled` left out means "whatever this project is": the glue is
+generated when `pubspec.yaml` depends on `flutter`, or when there is no
+pubspec to ask. It used to default to on, because most projects are Flutter
+projects — and a Dart consumer writing the shortest configuration the CLI
+accepts got a second generated file built out of `BuildContext` and
+`L10nScope`, and a screen of analyzer errors in a file it never wrote.
 
-So the glue is checked the same way `intl` is — by reading the consumer's own
-`pubspec.yaml`. Generating it without `flutter` and `l10n_plus_flutter` in
-`dependencies` reports `missing_flutter_dependency`, which names the one line
-that turns it off and the two lines that make it compile. A warning, not an
-error: a project may generate for a package it does not itself build.
+The glue is still checked the same way `intl` is — by reading the consumer's
+own `pubspec.yaml`. Generating it without `flutter` and `l10n_plus_flutter`
+in `dependencies` reports `missing_flutter_dependency`, which names the one
+line that turns it off and the two lines that make it compile. A warning, not
+an error: a project may generate for a package it does not itself build, and
+`flutter.enabled: true` is how it says so.
 
 ### Region fallback is a rule, not the list order
 

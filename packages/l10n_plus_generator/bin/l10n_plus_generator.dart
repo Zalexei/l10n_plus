@@ -89,6 +89,7 @@ Future<void> main(List<String> arguments) async {
     exit(command == null ? _exitCodeUsage : 0);
   }
   const commands = {
+    'init',
     'generate',
     'analyze',
     'unused',
@@ -163,9 +164,20 @@ Future<void> main(List<String> arguments) async {
     exit(_exitCodeUsage);
   }
 
+  final configNamed = results.wasParsed('config');
+  if (command == 'init') {
+    exit(
+      _init(
+        configPath: configPath,
+        configNamed: configNamed,
+        highlight: highlight,
+      ),
+    );
+  }
   final outcome = _runCommand(
     command: command,
     configPath: configPath,
+    configNamed: configNamed,
     highlight: highlight,
     format: formatName == null ? null : InterchangeFormat.byName(formatName),
     out: results.option('out'),
@@ -177,7 +189,12 @@ Future<void> main(List<String> arguments) async {
 
   final config = outcome.config;
   if (config == null) exit(outcome.exitCode);
-  await _watch(configPath: configPath, config: config, highlight: highlight);
+  await _watch(
+    configPath: configPath,
+    configNamed: configNamed,
+    config: config,
+    highlight: highlight,
+  );
 }
 
 /// What one run produced: its exit code, and the configuration it read.
@@ -198,6 +215,7 @@ final class _RunOutcome {
 _RunOutcome _runCommand({
   required String command,
   required String configPath,
+  required bool configNamed,
   required bool highlight,
   InterchangeFormat? format,
   String? out,
@@ -206,24 +224,27 @@ _RunOutcome _runCommand({
   bool stamp = false,
 }) {
   final configFile = File(configPath);
-  if (!configFile.existsSync()) {
-    stderr.writeln('Configuration file "$configPath" not found.');
-    stderr.writeln(
-      'Create it, or point at another file with --config. A minimal file:\n'
-      '\n'
-      '  input_directory: translations\n'
-      '  output_directory: lib/generated\n'
-      '  base_locale: en\n',
-    );
-    return const _RunOutcome(_exitCodeDiagnostics);
-  }
-
   final diagnostics = DiagnosticCollector();
-  final config = L10nPlusConfig.parse(
-    configFile.readAsStringSync(),
-    uri: configFile.uri,
-    diagnostics: diagnostics,
-  );
+  final L10nPlusConfig? config;
+  if (configFile.existsSync()) {
+    config = L10nPlusConfig.parse(
+      configFile.readAsStringSync(),
+      uri: configFile.uri,
+      diagnostics: diagnostics,
+    );
+  } else if (configNamed) {
+    // A file asked for by name is a file someone expects to be read; making
+    // one up instead would hide the typo in the path.
+    stderr.writeln('Configuration file "$configPath" not found.');
+    return const _RunOutcome(_exitCodeDiagnostics);
+  } else {
+    final inferred = inferConfig(
+      p.dirname(p.absolute(configPath)),
+      diagnostics,
+    );
+    if (inferred != null) stderr.writeln(inferred.explanation);
+    config = inferred?.config;
+  }
   if (config == null) {
     _report(diagnostics.diagnostics, highlight: highlight);
     return const _RunOutcome(_exitCodeDiagnostics);
@@ -848,6 +869,7 @@ int _import({
 /// without restarting.
 Future<void> _watch({
   required String configPath,
+  required bool configNamed,
   required L10nPlusConfig config,
   required bool highlight,
 }) async {
@@ -883,6 +905,7 @@ Future<void> _watch({
       _runCommand(
         command: 'generate',
         configPath: configPath,
+        configNamed: configNamed,
         highlight: highlight,
       );
     } finally {
@@ -921,7 +944,8 @@ Future<void> _watch({
   // the moment it appeared reached no watcher at all.
   stdout.writeln('');
   stdout.writeln(
-    'Watching ${config.inputDirectory}/ and ${p.basename(configPath)}. '
+    'Watching ${config.inputDirectory}/ and '
+    '${File(configPath).existsSync() ? p.basename(configPath) : 'the project root, for a new ${p.basename(configPath)}'}. '
     'Ctrl-C to stop.',
   );
 
@@ -978,6 +1002,9 @@ Type safe localization code generation.
 Usage: dart run l10n_plus_generator <command> [options]
 
 Commands:
+  init       Set a project up: add the runtime package, write
+             translations/en.json when there are no translations yet,
+             generate, and print what to put in main.dart.
   generate   Validate translations and write the generated Dart files.
   analyze    Validate translations only. Exits non-zero on any error.
   unused     Report translations no Dart source refers to. Names are matched
@@ -1061,3 +1088,169 @@ Runtime overrides:
 
 Options:
 ${parser.usage}''';
+
+/// Sets up the project in the current directory, and says what is left.
+///
+/// Run as `dart run l10n_plus_generator init`, so the generator is already a
+/// dependency; what this adds is the rest. It writes no `l10n_plus.yaml`: the
+/// one it would write is the one `generate` infers, and a file of defaults is
+/// a file nobody can tell the deliberate lines of.
+int _init({
+  required String configPath,
+  required bool configNamed,
+  required bool highlight,
+}) {
+  final configFile = File(configPath);
+  if (configNamed && !configFile.existsSync()) {
+    // The same rule as every other command: a file asked for by name is a
+    // file someone expects to be read.
+    stderr.writeln('Configuration file "$configPath" not found.');
+    return _exitCodeDiagnostics;
+  }
+  // Everything is relative to where the configuration is, or would be.
+  final root = p.dirname(p.absolute(configPath));
+  final pubspecFile = File(p.join(root, 'pubspec.yaml'));
+  if (!pubspecFile.existsSync()) {
+    stderr.writeln(
+      'No pubspec.yaml in ${p.relative(root)}. Run init in the root of a '
+      'Dart or Flutter project.',
+    );
+    return _exitCodeUsage;
+  }
+  final pubspec = pubspecFile.readAsStringSync();
+  final flutter = dependsOnFlutter(pubspec);
+  final runtime = flutter ? 'l10n_plus_flutter' : 'l10n_plus';
+
+  if (!RegExp('^  $runtime:', multiLine: true).hasMatch(pubspec)) {
+    // The dart running this one, never whatever `flutter` or `dart` is first
+    // on the PATH: under FVM, or with two SDKs installed, that may be another
+    // version, or nothing. A Flutter SDK's dart adds Flutter packages fine.
+    stdout.writeln('Adding $runtime: dart pub add $runtime');
+    // A generator compiled with `dart compile exe` is its own executable and
+    // has no dart to point at: then the PATH is all there is.
+    final executable = Platform.resolvedExecutable;
+    // Newer SDKs run the VM as `dartvm` beside `dart`.
+    final dart =
+        const {
+          'dart',
+          'dartvm',
+        }.contains(p.basenameWithoutExtension(executable))
+        ? p.join(
+            p.dirname(executable),
+            Platform.isWindows ? 'dart.exe' : 'dart',
+          )
+        : 'dart';
+    final ProcessResult added;
+    try {
+      added = Process.runSync(dart, [
+        'pub',
+        'add',
+        runtime,
+      ], workingDirectory: root);
+    } on ProcessException catch (error) {
+      stderr
+        ..writeln('Could not run dart: ${error.message}')
+        ..writeln('Add it yourself: dart pub add $runtime');
+      return _exitCodeDiagnostics;
+    }
+    if (added.exitCode != 0) {
+      stderr
+        ..write(added.stdout)
+        ..write(added.stderr)
+        ..writeln('Add it yourself: dart pub add $runtime');
+      return _exitCodeDiagnostics;
+    }
+  }
+
+  // A sample only into a project with nothing that could be translations.
+  // An existing translations/ directory is someone's, even when its layout
+  // is one inference does not read: a file added to it would be read first
+  // and hide theirs.
+  var wroteSample = false;
+  if (!configFile.existsSync() &&
+      !Directory(p.join(root, 'translations')).existsSync() &&
+      findInputDirectory(root) == null) {
+    final sample = File(p.join(root, 'translations', 'en.json'));
+    sample.parent.createSync(recursive: true);
+    sample.writeAsStringSync('{\n  "hello": "Hello, {name}!"\n}\n');
+    stdout.writeln('wrote translations/en.json');
+    wroteSample = true;
+  }
+
+  final outcome = _runCommand(
+    command: 'generate',
+    configPath: configPath,
+    configNamed: configNamed,
+    highlight: highlight,
+  );
+  final config = outcome.config;
+  if (outcome.exitCode != 0 || config == null) return outcome.exitCode;
+
+  final className = config.className;
+  final output = p.isAbsolute(config.outputDirectory)
+      ? p.relative(config.outputDirectory, from: root)
+      : p.normalize(config.outputDirectory);
+  final inLib = p.equals(output, 'lib') || p.isWithin('lib', output);
+  final package = RegExp(
+    r'''^name:\s*["']?(\w+)''',
+    multiLine: true,
+  ).firstMatch(pubspec)?.group(1);
+  // A package URI works from anywhere in the project, main.dart and bin/
+  // alike. Outside lib there is none, so the import is relative, and the
+  // snippet says relative to what.
+  String import(String file) {
+    final path = p.posix.joinAll(
+      p.split(p.relative(p.join(output, file), from: 'lib')),
+    );
+    if (inLib && package != null) return "import 'package:$package/$path';";
+    return "import '$path'; // relative to lib/";
+  }
+
+  final lowerClass = className[0].toLowerCase() + className.substring(1);
+  final message = wroteSample ? "hello(name: 'Ann')" : '<your key>';
+  final base = config.baseLocale;
+  final locale = '${config.localeEnumName}.${localeMemberName(base)}';
+
+  stdout.writeln('');
+  if (config.flutter.enabled ?? flutter) {
+    final getter = config.flutter.contextExtension;
+    stdout.writeln('''
+Done. In lib/main.dart:
+
+  import 'package:l10n_plus_flutter/l10n_plus_flutter.dart';
+  ${import(config.flutterOutputFileName)}
+
+  // in main(), before runApp:
+  final controller = create${className}Controller();
+
+  // around MaterialApp:
+  L10nScope(
+    controller: controller,
+    child: Builder(
+      builder: (context) => MaterialApp(
+        locale: context.${getter}Controller.locale.flutterLocale,
+        supportedLocales: ${lowerClass}SupportedLocales,
+        home: ...,
+      ),
+    ),
+  )
+
+  // anywhere below it:
+  Text(context.$getter.$message)
+
+While you edit translations:
+  dart run l10n_plus_generator generate --watch''');
+  } else {
+    stdout.writeln('''
+Done. In Dart code:
+
+  ${import(config.outputFileName)}
+
+  final t = $className.forLocale($locale);
+  print(t.$message);
+
+While you edit translations:
+  dart run l10n_plus_generator generate --watch''');
+  }
+  return 0;
+}

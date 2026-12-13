@@ -7,6 +7,12 @@ library;
 export 'src/config.dart' show BidiIsolation, FlutterConfig, L10nPlusConfig;
 export 'src/diagnostic.dart'
     show Diagnostic, DiagnosticCollector, KeyedIgnore, Severity;
+export 'src/inferred_config.dart'
+    show
+        InferredConfig,
+        conventionalInputDirectories,
+        findInputDirectory,
+        inferConfig;
 export 'src/interchange/bundle.dart'
     show InterchangeBundle, InterchangeEntry, InterchangeFormat;
 export 'src/interchange/catalog.dart'
@@ -42,7 +48,9 @@ export 'src/pipeline.dart'
         GenerationResult,
         L10nPlusGenerator,
         LocaleCoverage,
-        TranslationInput;
+        TranslationInput,
+        dependsOnFlutter,
+        localeMemberName;
 export 'src/source/source_parser.dart' show TranslationSourceParser;
 export 'src/validation/unused_key_scanner.dart'
     show DartSource, TranslationKey, UnusedKeyReport, UnusedKeyScanner;

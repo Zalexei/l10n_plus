@@ -561,7 +561,7 @@ final class L10nPlusGenerator {
       for (final locale in locales)
         LocaleModel(
           locale: locale.locale,
-          dartName: DartIdentifiers.lowerCamel(locale.locale.toFileTag()),
+          dartName: localeMemberName(locale.locale),
         ),
     ];
     final model =
@@ -622,8 +622,13 @@ final class L10nPlusGenerator {
     if (emitter.formatters.isNotEmpty) {
       _checkIntlDependency(pubspec, diagnostics);
     }
-    if (config.flutter.enabled) {
-      _checkFlutterDependency(pubspec, diagnostics);
+    final glue = config.flutter.enabled ?? dependsOnFlutter(pubspec);
+    if (glue) {
+      _checkFlutterDependency(
+        pubspec,
+        diagnostics,
+        explicit: config.flutter.enabled != null,
+      );
     }
     if (!config.bidiIsolation) {
       _checkBidiIsolation(model, diagnostics);
@@ -632,7 +637,7 @@ final class L10nPlusGenerator {
 
     final files = <GeneratedFile>[
       ...core,
-      if (config.flutter.enabled)
+      if (glue)
         GeneratedFile(
           path: p.join(config.outputDirectory, config.flutterOutputFileName),
           contents: formatter.format(FlutterEmitter(model, config).emit()),
@@ -748,15 +753,19 @@ final class L10nPlusGenerator {
   /// Warns when the Flutter glue is about to be generated but the project
   /// cannot compile it.
   ///
-  /// `flutter.enabled` is on by default, so a Dart project that writes the
-  /// shortest configuration the CLI accepts gets a file built out of
+  /// A project that turns `flutter.enabled` on without Flutter, or depends on
+  /// `flutter` but not on `l10n_plus_flutter`, gets a file built out of
   /// `BuildContext` and `L10nScope`, and a screen of analyzer errors with
   /// nothing saying where they came from. One warning here is the difference
   /// between a one line fix and reading generated code.
+  ///
+  /// [explicit] says whether the configuration asked for the glue or the
+  /// pubspec did, because the warning names the reason.
   void _checkFlutterDependency(
     String? pubspec,
-    DiagnosticCollector diagnostics,
-  ) {
+    DiagnosticCollector diagnostics, {
+    required bool explicit,
+  }) {
     if (pubspec == null) return;
 
     final Object? document;
@@ -781,8 +790,9 @@ final class L10nPlusGenerator {
       Diagnostic.warning(
         code: 'missing_flutter_dependency',
         message:
-            'The Flutter glue is generated because "flutter.enabled" is on, '
-            'but this project does not depend on '
+            'The Flutter glue is generated because '
+            '${explicit ? '"flutter.enabled" is on' : 'this project depends on flutter'}, '
+            'but it does not depend on '
             '${missing.join(' or ')}.',
         details:
             'The generated file imports package:flutter and '
@@ -1126,4 +1136,28 @@ final class L10nPlusGenerator {
       messages: messages,
     );
   }
+}
+
+/// The member of the generated locale enum that stands for [locale]:
+/// `en`, `ptBr`, and `is$` for Icelandic, whose tag is a Dart keyword.
+String localeMemberName(L10nLocale locale) =>
+    DartIdentifiers.lowerCamel(locale.toFileTag());
+
+/// Whether [pubspec] declares a dependency on `flutter`.
+///
+/// What `flutter.enabled` means when the configuration leaves it out. With no
+/// pubspec, or one that does not parse, the answer is yes: that was the
+/// default before the pubspec was asked, and a Flutter project is the common
+/// case.
+bool dependsOnFlutter(String? pubspec) {
+  if (pubspec == null) return true;
+  final Object? document;
+  try {
+    document = loadYaml(pubspec);
+  } on YamlException {
+    return true;
+  }
+  if (document is! YamlMap) return true;
+  final dependencies = document['dependencies'];
+  return dependencies is YamlMap && dependencies.containsKey('flutter');
 }

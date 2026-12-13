@@ -1,9 +1,11 @@
+import 'package:l10n_plus_generator/l10n_plus_generator.dart';
 import 'package:test/test.dart';
 
 import 'support/fixture.dart';
 
-/// `flutter.enabled` defaults to on, so the configuration that the CLI
-/// suggests to a newcomer generates the Flutter glue in a Dart project too.
+/// `flutter.enabled` used to default to on, so the configuration that the CLI
+/// suggested to a newcomer generated the Flutter glue in a Dart project too.
+/// Left out, it is now decided by the pubspec; set, it is still obeyed.
 /// The glue imports `package:flutter` and `package:l10n_plus_flutter`, so
 /// without them it is a screen of analyzer errors in a file nobody wrote.
 const String _glueOn = '''
@@ -93,6 +95,77 @@ dependencies:
       );
 
       expect(codesOf(result), isNot(contains('missing_flutter_dependency')));
+    });
+  });
+  group('left out, flutter.enabled follows the pubspec', () {
+    const leftOut = '''
+input_directory: translations
+output_directory: lib/generated
+base_locale: en
+''';
+    bool glueOf(GenerationResult result) =>
+        result.files.any((f) => f.path.endsWith('_flutter.g.dart'));
+
+    test('a Dart project gets no glue and no warning', () {
+      final result = runGenerator(
+        _translations,
+        configYaml: leftOut,
+        pubspec: 'name: demo\ndependencies:\n  l10n_plus: any\n',
+      );
+
+      expect(glueOf(result), isFalse);
+      expect(codesOf(result), isNot(contains('missing_flutter_dependency')));
+    });
+
+    test('a Flutter project gets the glue', () {
+      final result = runGenerator(
+        _translations,
+        configYaml: leftOut,
+        pubspec: '''
+name: demo
+dependencies:
+  flutter:
+    sdk: flutter
+  l10n_plus_flutter: any
+''',
+      );
+
+      expect(glueOf(result), isTrue);
+      expect(codesOf(result), isNot(contains('missing_flutter_dependency')));
+    });
+
+    test('a Flutter project without l10n_plus_flutter is told why', () {
+      final result = runGenerator(
+        _translations,
+        configYaml: leftOut,
+        pubspec: 'name: demo\ndependencies:\n  flutter:\n    sdk: flutter\n',
+      );
+
+      final warning = result.diagnostics.singleWhere(
+        (d) => d.code == 'missing_flutter_dependency',
+      );
+      expect(warning.message, contains('depends on flutter'));
+      expect(warning.message, contains('l10n_plus_flutter'));
+    });
+
+    test('with no pubspec the glue is generated, as before', () {
+      final result = runGenerator(_translations, configYaml: leftOut);
+
+      expect(glueOf(result), isTrue);
+    });
+
+    test('dependsOnFlutter reads dependencies, not dev_dependencies', () {
+      expect(dependsOnFlutter(null), isTrue);
+      expect(dependsOnFlutter('name: x\n'), isFalse);
+      expect(
+        dependsOnFlutter('name: x\ndev_dependencies:\n  flutter_test: any\n'),
+        isFalse,
+      );
+      expect(
+        dependsOnFlutter('dependencies:\n  flutter:\n    sdk: flutter\n'),
+        isTrue,
+      );
+      expect(dependsOnFlutter(': not yaml : ['), isTrue);
     });
   });
 }

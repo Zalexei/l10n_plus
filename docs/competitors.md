@@ -62,11 +62,12 @@ Read that honestly:
   that renders `profile.settings.title` to a user.
 
 One real trap of ours, found while writing this and since fixed:
-**`flutter.enabled` defaults to `true`**, so a pure-Dart consumer following the
-documented minimal config got a Flutter glue file it cannot compile — 16
-analyzer errors and no diagnostic. It now reports `missing_flutter_dependency`,
-naming the one line that turns the glue off. Pure-Dart cold start is still 3
-config lines rather than 1.
+**`flutter.enabled` defaulted to `true`**, so a pure-Dart consumer following
+the documented minimal config got a Flutter glue file it cannot compile — 16
+analyzer errors and no diagnostic. It first gained a
+`missing_flutter_dependency` warning; now (unreleased) a left-out
+`flutter.enabled` follows the pubspec, and the CLI needs no configuration
+file at all.
 
 ---
 

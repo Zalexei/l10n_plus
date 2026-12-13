@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+Needs a minor version (0.2.0) when released: `FlutterConfig.enabled` changed
+type, and `l10n_plus_builder` must then depend on `^0.2.0`.
+
+* **No configuration file needed for the CLI.** Without `l10n_plus.yaml`
+  (and without `--config`), the CLI commands read the first of
+  `translations/`, `assets/translations/`, `assets/i18n/`, `assets/l10n/`,
+  `lib/l10n/`, `i18n/`, `l10n/` that holds translations, and say in one line
+  what they decided. Files may be one per locale, one directory per locale
+  (`file_pattern: "{locale}/{namespace}"`) or one per locale behind a shared
+  prefix (`app_en.arb` without `@@locale` gives `file_pattern: "app_{locale}"`).
+  The base locale is the one with the most messages; a tie goes to `en`, and
+  a tie without `en` is a `missing_config` error naming the locales. A
+  `--config` file that does not exist is still an error. `build_runner` still
+  needs `l10n_plus.yaml`.
+* **`flutter.enabled` follows the pubspec when left out**: the glue is
+  generated when `pubspec.yaml` depends on `flutter` (or there is no
+  pubspec), so a Dart project no longer gets a glue file and a
+  `missing_flutter_dependency` warning for leaving the key out.
+  `FlutterConfig.enabled` is now `bool?`; `dependsOnFlutter` is exported.
+* **`init` command**: adds `l10n_plus_flutter` or `l10n_plus` with the
+  `dart pub add` of the SDK running it, writes `translations/en.json` when
+  the project has no translations and no `translations/` directory,
+  generates, and prints the lines for `main.dart`. It writes no
+  `l10n_plus.yaml`, and honours `--config` the way `generate` does.
+* `localeMemberName` is exported: the locale enum member for a locale.
+
 ## 0.1.1
 
 * `bidi_isolation: rtl` isolates interpolated values in the right-to-left
