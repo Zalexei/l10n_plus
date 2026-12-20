@@ -12,7 +12,7 @@ dependencies:
 
 dev_dependencies:
   build_runner: ^2.4.0
-  l10n_plus_builder: ^0.1.0
+  l10n_plus_builder: ^0.1.2
 ```
 
 `l10n_plus.yaml`:

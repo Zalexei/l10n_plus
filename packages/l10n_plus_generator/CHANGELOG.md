@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
-Needs a minor version (0.2.0) when released: `FlutterConfig.enabled` changed
-type, and `l10n_plus_builder` must then depend on `^0.2.0`.
+A minor version because `FlutterConfig.enabled` changed type. An
+`l10n_plus.yaml` that worked with 0.1.x works unchanged.
 
 * **No configuration file needed for the CLI.** Without `l10n_plus.yaml`
   (and without `--config`), the CLI commands read the first of

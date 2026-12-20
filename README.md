@@ -37,7 +37,7 @@ dependencies:
   l10n_plus_flutter: ^0.1.0   # re-exports l10n_plus; a Dart project adds l10n_plus
 
 dev_dependencies:
-  l10n_plus_generator: ^0.1.0
+  l10n_plus_generator: ^0.2.0
 ```
 
 **No configuration file is needed** for the CLI. Without `l10n_plus.yaml`,
@@ -1399,7 +1399,7 @@ The CLI is the primary workflow. If your project already runs `build_runner`:
 ```yaml
 dev_dependencies:
   build_runner: ^2.4.0
-  l10n_plus_builder: ^0.1.0
+  l10n_plus_builder: ^0.1.2
 ```
 
 `build_runner` only tracks `lib/`, `bin/`, `test/` and friends, so declare the

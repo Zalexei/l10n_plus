@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2
+
+* Built on `l10n_plus_generator` 0.2.0. When `l10n_plus.yaml` leaves
+  `flutter.enabled` out, the Flutter glue is generated only if the package's
+  `pubspec.yaml` depends on `flutter`, so a Dart package no longer gets a glue
+  file it cannot compile. The builder still needs `l10n_plus.yaml`; only the
+  CLI works without one.
+
 ## 0.1.1
 
 * Warns when `l10n_plus.yaml` or the translation files are on disk but not in
