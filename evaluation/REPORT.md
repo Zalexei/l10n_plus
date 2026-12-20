@@ -362,6 +362,10 @@ about four minutes including reading the config options. The first thing that
 went wrong was my own missing `one` branch, and the diagnostic explained it
 without a trip to the docs.
 
+*Later, in Milestone 42: `l10n_plus.yaml` is no longer needed for the CLI, and
+`dart run l10n_plus_generator init` adds the runtime package, writes a first
+translation file and generates. Cold start is now two commands.*
+
 I opened the README twice for things it did not say (both now fixed): the
 second import for Flutter, and that `L10nLocale` needed its own import.
 

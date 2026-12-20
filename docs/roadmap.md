@@ -248,15 +248,16 @@ Everything below works end to end today.
   Flutter code and import `flutter` and `l10n_plus_flutter`, which the package
   deliberately does not depend on, so publishing them made pub report imports
   it could not resolve. Archive went from unresolvable to 58 KB.
-* `publish_to: none` stays, on purpose: a name on pub.dev is taken by the
-  first publish and taken forever
-* still open: `repository:` in each pubspec, which needs the actual URL
+* `publish_to: none` stayed until the names were settled, because a name on
+  pub.dev is taken by the first publish and taken forever. It went, together
+  with `repository:` and `issue_tracker:` in each pubspec, in Milestone 41.
 
 ## Milestone 18 — cold start audit (done)
 
 Built a project from scratch and made the mistakes a newcomer makes.
 
-* Cold start is three files and one command.
+* Cold start was three files and one command. Since Milestone 42 it is one
+  `dart pub add` and one command, and no configuration file.
 * `missing_base_locale` was the weak one: a file called `app_en.json` was
   answered with "Found: app_EN" and nothing else. It now lists each file with
   the locale it parsed as, and works out the `file_pattern` that would have
@@ -631,6 +632,58 @@ Diagnostics went from 72 codes to **81**: `rich_tag_mismatch`,
   35** — all four of them, in the end). Those four all rewrite the emitter and the model, which is
   why they were not attempted alongside rich text, and the first of them is the
   item below worth more than everything in this milestone.
+
+## Milestone 42 — no configuration file (done)
+
+The cold start of Milestone 18 was three files. A newcomer wrote
+`l10n_plus.yaml` to say what the files already said.
+
+* **The CLI reads the project when there is no `l10n_plus.yaml`.** The first of
+  `translations/`, `assets/translations/`, `assets/i18n/`, `assets/l10n/`,
+  `lib/l10n/`, `i18n/`, `l10n/` that holds translations is the input. Files
+  may be one per locale, one directory per locale, or one per locale behind a
+  shared prefix (`app_en.arb`). Every command says in one line what it
+  decided, and that `l10n_plus.yaml` changes any of it.
+* **The base locale is the one with the most messages**, counted by the same
+  parsers the build uses. A tie goes to `en`; a tie without `en` is a
+  `missing_config` error that names the locales, because a guess there decides
+  the API.
+* **A prefix is a prefix only when a real language follows it.** `app_en`,
+  `my_app_en` and `ui_en` have one; `fil_ph`, `ast_es`, `zh_hant_tw` and
+  `en_GB` do not. The check is the ISO 639-1 list, because a region code
+  (`app_ph`) parses as a locale too.
+* **`flutter.enabled` follows the pubspec when left out**: a Dart project no
+  longer gets a glue file it cannot compile. `FlutterConfig.enabled` is
+  `bool?`, which is why the generator's next release is 0.2.0.
+* **`init`** adds `l10n_plus_flutter` or `l10n_plus` with the `dart` that runs
+  it (not the `flutter` on `PATH`, which under FVM may be another SDK or none),
+  writes `translations/en.json` when the project has no translations, generates,
+  and prints the lines for `main.dart` with the import and the locale member as
+  the generated code spells them (`AppLocale.is$`).
+* Every problem the second agent's reviews found has a test that fails
+  without its fix.
+
+### What this does not do
+
+* **`build_runner` still needs `l10n_plus.yaml`.** Without it the builder
+  logs one info line and writes nothing; only the CLI infers.
+* **A partial translation still fails the build** with `missing_key` unless
+  `fill_missing_from_base` is on. Inference picks the right base; it does not
+  change what a missing key means.
+* **One directory per locale is one level deep.** `translations/en/auth/login.json`
+  is not found, and a three letter directory that is not a locale
+  (`translations/old/`) is read as one.
+
+## Milestone 41 — published (done)
+
+* `l10n_plus`, `l10n_plus_flutter`, `l10n_plus_generator` and
+  `l10n_plus_builder` 0.1.0 on pub.dev, tag `v0.1.0`, 2026-11-10. Each package
+  has its own README, CHANGELOG and `example/example.md` for the Example tab,
+  and `repository:`, `issue_tracker:` and topics in its pubspec.
+* 2026-11-28: `l10n_plus_flutter` 0.1.2, `l10n_plus_generator` 0.1.1 and
+  `l10n_plus_builder` 0.1.1, tagged per package. The generator's 0.1.1 is
+  `bidi_isolation: rtl` and `ignore_diagnostics` per key; the builder's says
+  which sources to add instead of writing nothing.
 
 ## Milestone 40 — the element type of a record collection (done)
 
@@ -1409,6 +1462,9 @@ generated one.
     vendor side — a Crowdin, Lokalise or POEditor API instead of a person
     carrying the file.
 8. **PO / XLIFF** interchange formats. Untouched.
+    A third half, not in the original list: **extracting strings from code**,
+    a literal in a widget turned into a key, which `intl_utils` and the IDE
+    plugins of the TMS vendors do. Untouched as well.
 9. ~~**OTA translations.**~~ **Done in Milestone 29**, and both halves of this
     prediction were wrong: no parallel map path (the lookup lives inside the
     accessor, and the `const` graph is intact) and `setLocale` is still

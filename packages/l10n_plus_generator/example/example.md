@@ -1,21 +1,12 @@
 # Example
 
-`pubspec.yaml`:
-
-```yaml
-dependencies:
-  l10n_plus: ^0.1.0
-  l10n_plus_flutter: ^0.1.0   # Flutter apps only
-
-dev_dependencies:
-  l10n_plus_generator: ^0.1.0
+```bash
+dart pub add dev:l10n_plus_generator
+dart pub add l10n_plus            # a Flutter app: l10n_plus_flutter instead
 ```
 
-`l10n_plus.yaml` — one line is required:
-
-```yaml
-base_locale: en
-```
+No configuration file. The generator finds `translations/` by itself and takes
+the locale with the most messages as the base, `en` on a tie.
 
 `translations/en.json` and `translations/ru.json`:
 
