@@ -1728,8 +1728,8 @@ warning[unused_key]: Nothing refers to anything under "wallet.limits".
 
 Names are still matched as text, so two keys under one namespace that both
 appear cannot be told apart. That is deliberate: the scan will never call a
-live translation dead. The generated output, `.dart_tool` and `build` are not
-searched.
+live translation dead. Files the generator wrote, `build` and every folder whose
+name starts with a dot (`.dart_tool`, `.fvm`, `.symlinks`) are not searched.
 
 ## Handing strings to a translator
 

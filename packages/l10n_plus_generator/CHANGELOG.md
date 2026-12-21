@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+* `unused` no longer reads folders whose name starts with a dot. `.fvm` links
+  to a whole Flutter SDK and `ios/.symlinks` to the plugins, so a key sharing
+  a name with anything in them counted as used, and the command read thousands
+  of files that are not the project's. It may now report keys it missed.
+* `unused` tells generated files by their header instead of skipping the whole
+  output directory. With `output_directory: lib` it skipped the application
+  itself and reported every key as unused.
+
 ## 0.2.0
 
 A minor version because `FlutterConfig.enabled` changed type. An

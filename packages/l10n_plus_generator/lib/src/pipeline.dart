@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' show min;
 
 import 'package:dart_style/dart_style.dart';
 import 'package:path/path.dart' as p;
@@ -393,8 +394,14 @@ final class L10nPlusGenerator {
 
   /// Reads the project's Dart sources and reports translations nothing uses.
   ///
-  /// The output directory is skipped: what the generator wrote is not a use.
-  /// So are `.dart_tool` and `build`, which hold copies of it.
+  /// Files the generator wrote are skipped, because a declaration is not a use.
+  /// They are told by their header and not by the output directory, which may
+  /// be `lib` itself or hold hand written files too.
+  ///
+  /// So are `build` and every folder whose name starts with a dot: `.dart_tool`
+  /// holds copies of that output, and `.fvm` and `.symlinks` lead to the
+  /// Flutter SDK and to plugins, where nearly every name is written somewhere
+  /// and none of them is a use.
   UnusedKeyReport findUnusedKeys(GenerationResult result) =>
       UnusedKeyScanner.scan(
         keys: result.keys,
@@ -405,24 +412,32 @@ final class L10nPlusGenerator {
   List<DartSource> _readDartSources() {
     final root = Directory(projectRoot);
     if (!root.existsSync()) return const [];
-    final generated = p.canonicalize(
-      resolveProjectPath(projectRoot, config.outputDirectory),
-    );
 
     final sources = <DartSource>[];
-    for (final entity in root.listSync(recursive: true)) {
-      if (entity is! File || p.extension(entity.path) != '.dart') continue;
-      final path = p.canonicalize(entity.path);
-      if (p.isWithin(generated, path) || path == generated) continue;
-      if (p
-          .split(p.relative(path, from: p.canonicalize(projectRoot)))
-          .any((part) => part == '.dart_tool' || part == 'build')) {
-        continue;
+    // Walked by hand rather than listed recursively, so that a skipped folder
+    // is never entered: `.fvm/flutter_sdk` links to a whole Flutter SDK.
+    // [visiting] holds the real paths above this folder, so a link that leads
+    // back up ends there.
+    void visit(Directory directory, Set<String> visiting) {
+      final real = directory.resolveSymbolicLinksSync();
+      if (visiting.contains(real)) return;
+      for (final entity in directory.listSync()) {
+        if (entity is Directory) {
+          final name = p.basename(entity.path);
+          if (name == 'build' || name.startsWith('.')) continue;
+          visit(entity, {...visiting, real});
+        } else if (entity is File && p.extension(entity.path) == '.dart') {
+          final content = entity.readAsStringSync();
+          // Near the top rather than at it: a project may put its own license
+          // line above.
+          final top = content.substring(0, min(content.length, 2000));
+          if (top.contains(generatedFileHeader)) continue;
+          sources.add(DartSource(path: entity.path, content: content));
+        }
       }
-      sources.add(
-        DartSource(path: entity.path, content: entity.readAsStringSync()),
-      );
     }
+
+    visit(root, const {});
     sources.sort((a, b) => a.path.compareTo(b.path));
     return sources;
   }

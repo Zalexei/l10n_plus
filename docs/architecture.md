@@ -1979,7 +1979,10 @@ nobody would put it in CI. The trade is deliberate, and the limitation is
 written into the diagnostic rather than hidden: it names the member it looked
 for and how many files it searched.
 
-**The output directory is excluded**, along with `.dart_tool` and `build`.
+**Files the generator wrote are excluded**, along with `build` and every
+folder whose name starts with a dot (`.dart_tool`, `.fvm`, `.symlinks`). They
+are told by their header, not by the output directory: with
+`output_directory: lib` that directory is the application.
 Generated code declares `get balance` and its locale enum writes `.en`, so
 counting it would make every key look used forever. This is the one exclusion
 that is a correctness requirement rather than a speed one, and it has a test.
