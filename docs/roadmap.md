@@ -633,7 +633,7 @@ Diagnostics went from 72 codes to **81**: `rich_tag_mismatch`,
   why they were not attempted alongside rich text, and the first of them is the
   item below worth more than everything in this milestone.
 
-## Milestone 43 — length and use of every message (done, not released)
+## Milestone 43 — length and use of every message (done)
 
 * **`stats`** prints the longest messages, the translations that outgrow the
   base text, and the messages no place was found for. `--key` describes one
@@ -707,6 +707,8 @@ The cold start of Milestone 18 was three files. A newcomer wrote
   which sources to add instead of writing nothing.
 * 2026-12-21: `l10n_plus_generator` 0.2.0 and `l10n_plus_builder` 0.1.2, which
   is Milestone 42.
+* `l10n_plus_generator` 0.2.1, which is Milestone 43 with the two `unused`
+  fixes.
 
 ## Milestone 40 — the element type of a record collection (done)
 

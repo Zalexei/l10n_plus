@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 * **`stats` command**: how long every message is in each locale, which
   translations are much longer than the base text, and the `file:line` of
