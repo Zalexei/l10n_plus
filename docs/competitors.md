@@ -65,7 +65,7 @@ One real trap of ours, found while writing this and since fixed:
 **`flutter.enabled` defaulted to `true`**, so a pure-Dart consumer following
 the documented minimal config got a Flutter glue file it cannot compile — 16
 analyzer errors and no diagnostic. It first gained a
-`missing_flutter_dependency` warning; now (unreleased) a left-out
+`missing_flutter_dependency` warning; since 0.2.0 a left-out
 `flutter.enabled` follows the pubspec, and the CLI needs no configuration
 file at all.
 

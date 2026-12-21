@@ -654,7 +654,7 @@ The cold start of Milestone 18 was three files. A newcomer wrote
   (`app_ph`) parses as a locale too.
 * **`flutter.enabled` follows the pubspec when left out**: a Dart project no
   longer gets a glue file it cannot compile. `FlutterConfig.enabled` is
-  `bool?`, which is why the generator's next release is 0.2.0.
+  `bool?`, which is why the generator went to 0.2.0.
 * **`init`** adds `l10n_plus_flutter` or `l10n_plus` with the `dart` that runs
   it (not the `flutter` on `PATH`, which under FVM may be another SDK or none),
   writes `translations/en.json` when the project has no translations, generates,
@@ -684,6 +684,8 @@ The cold start of Milestone 18 was three files. A newcomer wrote
   `l10n_plus_builder` 0.1.1, tagged per package. The generator's 0.1.1 is
   `bidi_isolation: rtl` and `ignore_diagnostics` per key; the builder's says
   which sources to add instead of writing nothing.
+* 2026-12-21: `l10n_plus_generator` 0.2.0 and `l10n_plus_builder` 0.1.2, which
+  is Milestone 42.
 
 ## Milestone 40 — the element type of a record collection (done)
 
