@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+* **`stats` command**: how long every message is in each locale, which
+  translations are much longer than the base text, and the `file:line` of
+  every use. `--key=auth.login.title` describes one message, `--out=stats.csv`
+  writes the whole table. Uses are followed through variables, getters and
+  parameters with a generated type inside one file; a message with no place
+  found is not thereby unused.
 * `unused` no longer reads folders whose name starts with a dot. `.fvm` links
   to a whole Flutter SDK and `ios/.symlinks` to the plugins, so a key sharing
   a name with anything in them counted as used, and the command read thousands

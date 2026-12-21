@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:l10n_plus/l10n_plus.dart';
 import 'package:l10n_plus_generator/l10n_plus_generator.dart';
+import 'package:l10n_plus_generator/src/nearest_key.dart';
 import 'package:path/path.dart' as p;
 
 /// Exit code returned when translations contain errors.
@@ -44,8 +45,14 @@ Future<void> main(List<String> arguments) async {
       help:
           'Where "export" writes: a file for csv, a directory for arb. '
           'Defaults to ./${TranslationExporter.defaultCsvFileName} and '
-          './$_defaultExportDirectory/.',
+          './$_defaultExportDirectory/. For "stats", the csv file to write '
+          'the whole table to.',
       valueHelp: 'dir|file',
+    )
+    ..addOption(
+      'key',
+      help: 'The one message "stats" should describe, e.g. auth.login.title.',
+      valueHelp: 'key',
     )
     ..addOption(
       'from',
@@ -93,6 +100,7 @@ Future<void> main(List<String> arguments) async {
     'generate',
     'analyze',
     'unused',
+    'stats',
     'export',
     'import',
     'check-overrides',
@@ -120,7 +128,8 @@ Future<void> main(List<String> arguments) async {
   // happen has every reason to believe the files were written.
   for (final misplaced in [
     ('format', results.option('format') != null, {'export', 'import'}),
-    ('out', results.option('out') != null, {'export'}),
+    ('out', results.option('out') != null, {'export', 'stats'}),
+    ('key', results.option('key') != null, {'stats'}),
     ('from', results.option('from') != null, {'import', 'check-overrides'}),
     ('write', results.flag('write'), {'import'}),
     ('stamp', results.flag('stamp'), {'check-overrides'}),
@@ -137,6 +146,14 @@ Future<void> main(List<String> arguments) async {
   if (formatName != null && InterchangeFormat.byName(formatName) == null) {
     stderr.writeln('Unknown format "$formatName".');
     stderr.writeln('The formats are ${InterchangeFormat.names}.');
+    exit(_exitCodeUsage);
+  }
+
+  if (results.option('key') != null && results.option('out') != null) {
+    stderr.writeln(
+      '--key describes one message and --out writes the table of all of '
+      'them. Use one or the other.',
+    );
     exit(_exitCodeUsage);
   }
 
@@ -182,6 +199,7 @@ Future<void> main(List<String> arguments) async {
     format: formatName == null ? null : InterchangeFormat.byName(formatName),
     out: results.option('out'),
     from: from,
+    key: results.option('key'),
     write: results.flag('write'),
     stamp: results.flag('stamp'),
   );
@@ -220,6 +238,7 @@ _RunOutcome _runCommand({
   InterchangeFormat? format,
   String? out,
   String? from,
+  String? key,
   bool write = false,
   bool stamp = false,
 }) {
@@ -305,6 +324,13 @@ _RunOutcome _runCommand({
     );
   }
 
+  if (command == 'stats') {
+    return _RunOutcome(
+      _stats(generator.collectStats(result), key: key, out: out),
+      config,
+    );
+  }
+
   if (command == 'unused') {
     final unused = generator.findUnusedKeys(result);
     // The scan reports outside the collector `generate` armed, so the
@@ -349,6 +375,128 @@ _RunOutcome _runCommand({
     stdout.writeln('${changed ? 'wrote' : 'unchanged'} ${file.path}');
   }
   return _RunOutcome(0, config);
+}
+
+/// How many rows of each list `stats` prints; `--out` has all of them.
+const int _statsRows = 10;
+
+/// Prints how long the messages are and where they are used.
+///
+/// Always succeeds on a project that builds: these are figures to look at,
+/// and none of them is a mistake by itself.
+int _stats(TranslationStats stats, {String? key, String? out}) {
+  if (key != null) return _statsOf(stats, key);
+  if (out != null) {
+    if (Directory(out).existsSync() || out.endsWith('/')) {
+      stderr.writeln('"--out=$out" is a directory. Name the csv file.');
+      return _exitCodeUsage;
+    }
+    final path = p.normalize(out);
+    Directory(p.dirname(path)).createSync(recursive: true);
+    File(path).writeAsStringSync(stats.toCsv());
+    stdout.writeln('wrote $path');
+    stdout.writeln('${stats.messages.length} message(s).');
+    return 0;
+  }
+
+  stdout.writeln(
+    '${stats.messages.length} message(s) in ${stats.locales.length} '
+    'locale(s): ${stats.locales.join(', ')}. The base locale is '
+    '${stats.baseLocale}.',
+  );
+  stdout.writeln(
+    'Lengths are in characters, in the longest plural or select branch. '
+    '"+1" is one inserted value, whose length is not known.',
+  );
+
+  _statsList('Longest messages:', [
+    for (final message in stats.byLength.take(_statsRows))
+      if (message.longestLocale case final locale?)
+        ['${message.longest}', locale, message.key],
+  ], width: 0);
+  _statsList(
+    'Translations at least ${TranslationStats.notableGrowth} times as long as '
+    'the ${stats.baseLocale} text:',
+    [
+      for (final growth in stats.grown)
+        [
+          'x${growth.ratio.toStringAsFixed(1)}',
+          '${stats.baseLocale} ${growth.base}, '
+              '${growth.locale} ${growth.translated}',
+          growth.key,
+        ],
+    ],
+    width: 0,
+  );
+  _statsList('No place found in the code, which does not mean unused:', [
+    for (final message in stats.unplaced) [message.key],
+  ], width: null);
+
+  final places = stats.messages.fold(0, (sum, m) => sum + m.places.length);
+  stdout.writeln();
+  stdout.writeln(
+    '$places place(s) found for '
+    '${stats.messages.where((m) => m.places.isNotEmpty).length} of '
+    '${stats.messages.length} message(s). --key=<key> shows them, and '
+    '--out=stats.csv writes everything.',
+  );
+  return 0;
+}
+
+/// Prints [rows] as columns under [title], or nothing when there are none.
+///
+/// [width] is the column aligned to the right, since that one holds numbers.
+void _statsList(String title, List<List<String>> rows, {required int? width}) {
+  if (rows.isEmpty) return;
+  final shown = rows.take(_statsRows).toList();
+  final widths = [
+    for (var column = 0; column < shown.first.length; column++)
+      shown.map((row) => row[column].length).reduce((a, b) => a > b ? a : b),
+  ];
+  stdout.writeln();
+  stdout.writeln(title);
+  for (final row in shown) {
+    final cells = [
+      for (final (column, cell) in row.indexed)
+        column == width
+            ? cell.padLeft(widths[column])
+            : cell.padRight(widths[column]),
+    ];
+    stdout.writeln('  ${cells.join('  ')}'.trimRight());
+  }
+  if (rows.length > shown.length) {
+    stdout.writeln('  … and ${rows.length - shown.length} more');
+  }
+}
+
+/// Prints everything known about the message [key].
+int _statsOf(TranslationStats stats, String key) {
+  final message = stats.messageFor(key);
+  if (message == null) {
+    final nearest = NearestKey.of(key, stats.messages.map((m) => m.key));
+    stderr.writeln(
+      'No message "$key".${nearest == null ? '' : ' Did you mean "$nearest"?'}',
+    );
+    return _exitCodeUsage;
+  }
+  stdout.writeln(message.key);
+  for (final locale in stats.locales) {
+    stdout.writeln(
+      '  ${locale.padRight(6)} ${message.lengths[locale] ?? 'not translated'}',
+    );
+  }
+  if (message.isLinked) {
+    stdout.writeln('Another message links to it with @:.');
+  }
+  if (message.places.isEmpty) {
+    stdout.writeln('No place found in the code, which does not mean unused.');
+    return 0;
+  }
+  stdout.writeln('Used in ${message.places.length} place(s):');
+  for (final place in message.places) {
+    stdout.writeln('  $place');
+  }
+  return 0;
 }
 
 /// Validates runtime override bundles against what the project emitted.
@@ -1010,6 +1158,9 @@ Commands:
   unused     Report translations no Dart source refers to. Names are matched
              as text, so a key is reported only when its member name appears
              nowhere at all. Exits non-zero when any are found.
+  stats      Show how long the messages are in each locale, which translations
+             outgrow the base text, and where the code uses each message.
+             --key=<key> for one message, --out=stats.csv for all of them.
   export     Write every message out for a translator: the base locale's text,
              each locale's current translation, and what is missing.
   import     Read what "export" wrote and update the translation files, in the

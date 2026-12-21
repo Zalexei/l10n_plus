@@ -1987,6 +1987,15 @@ Generated code declares `get balance` and its locale enum writes `.en`, so
 counting it would make every key look used forever. This is the one exclusion
 that is a correctness requirement rather than a speed one, and it has a test.
 
+**`stats` reads the same files and errs the other way.** It names the line that
+uses a message, so a wrong line is worse than a missing one. It splits a file
+into words and punctuation (`dart_tokens.dart`), which is enough to tell code
+from comments and strings and to know where a block ends, and then follows
+expressions that start at the translations: the context getter, the generated
+class, the locale enum, or a name declared in scope to hold one of those. A
+name declared as anything else hides it. Nothing is guessed from the shape of a
+path alone, because `state.wallet.title` looks exactly like a translation.
+
 **Why a command, not a builder.** The roadmap expected this in the
 `build_runner` adapter, since that has the package's sources as assets. On
 inspection it is the wrong home: the generated file lives in `lib/`, so

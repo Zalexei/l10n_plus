@@ -633,6 +633,27 @@ Diagnostics went from 72 codes to **81**: `rich_tag_mismatch`,
   why they were not attempted alongside rich text, and the first of them is the
   item below worth more than everything in this milestone.
 
+## Milestone 43 — length and use of every message (done, not released)
+
+* **`stats`** prints the longest messages, the translations that outgrow the
+  base text, and the messages no place was found for. `--key` describes one
+  message with every `file:line`, `--out` writes the table as CSV.
+* Checked against an application with 230 messages and three locales: 284
+  places for 228 messages, every one of them a line that names the message, and
+  no full path in the code that was missed. The other two have no use.
+* **Two bugs in `unused` came out of it.** It read the Flutter SDK through
+  `.fvm`, 15,857 files instead of 363, so a name used there hid a dead key. And
+  with `output_directory: lib` it skipped the application and called every key
+  unused.
+
+### What this does not do
+
+* **No limit on the length.** A `maxLength` that fails the build is a separate
+  decision, to be made once the figures have been used.
+* **Characters are not pixels.** Two texts of the same length differ in width.
+* **One file at a time.** A closure parameter without a type, or a value
+  returned by a function in another file, is not followed.
+
 ## Milestone 42 — no configuration file (done)
 
 The cold start of Milestone 18 was three files. A newcomer wrote

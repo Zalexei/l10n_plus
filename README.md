@@ -1693,7 +1693,8 @@ re-read every time, so changing it takes effect without restarting, and an
 error does not stop the watch — fix the file and it regenerates. Nothing else
 in the project is watched, so saving a Dart file costs nothing.
 
-Only `generate` takes it: `analyze` and `unused` answer a question once.
+Only `generate` takes it: `analyze`, `unused` and `stats` answer a question
+once.
 
 ## Unused keys
 
@@ -1730,6 +1731,51 @@ Names are still matched as text, so two keys under one namespace that both
 appear cannot be told apart. That is deliberate: the scan will never call a
 live translation dead. Files the generator wrote, `build` and every folder whose
 name starts with a dot (`.dart_tool`, `.fvm`, `.symlinks`) are not searched.
+
+## Length and use of every message
+
+```bash
+dart run l10n_plus_generator stats
+```
+
+```
+230 message(s) in 3 locale(s): en, he, ru. The base locale is en.
+
+Longest messages:
+  250  en  onboarding.privacyBody
+  164  ru  feedback.attached
+  …
+
+Translations at least 1.5 times as long as the en text:
+  x2.8  en 4, ru 11  deck.nope
+  x2.5  en 6, ru 15  backup.title
+  …
+
+No place found in the code, which does not mean unused:
+  language.name
+```
+
+The second list is where a button overflows: a short English word that is not
+short in another language.
+
+```bash
+dart run l10n_plus_generator stats --key=deck.nope    # one message, with every file:line
+dart run l10n_plus_generator stats --out=stats.csv    # the whole table
+```
+
+A length is the number of characters in the longest plural or select branch,
+with the text of linked messages and without rich tags. An inserted value is
+counted beside it, as in `28+1`, because its length is known only at run time.
+
+A place is found when the expression can be followed from the translations to
+the message: `context.l10n.auth.title`, a variable, field or getter in the same
+file that holds the translations or part of them, or a parameter declared with
+a generated type. A message reached in another way, such as through a closure
+parameter without a type, has no place listed. To find what can be deleted, use
+[`unused`](#unused-keys).
+
+It always exits with 0 on a project that builds: these are figures to look at,
+not mistakes.
 
 ## Handing strings to a translator
 

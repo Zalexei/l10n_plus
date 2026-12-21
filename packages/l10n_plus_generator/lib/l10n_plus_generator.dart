@@ -52,5 +52,10 @@ export 'src/pipeline.dart'
         dependsOnFlutter,
         localeMemberName;
 export 'src/source/source_parser.dart' show TranslationSourceParser;
+export 'src/stats/message_length.dart' show MessageLength;
+export 'src/stats/translation_stats.dart'
+    show MessageGrowth, MessageStats, TranslationStats;
+export 'src/stats/usage_locator.dart'
+    show ApiNames, UsageLocation, UsageLocator;
 export 'src/validation/unused_key_scanner.dart'
     show DartSource, TranslationKey, UnusedKeyReport, UnusedKeyScanner;

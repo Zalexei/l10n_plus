@@ -25,6 +25,9 @@ import 'source/arb_source_parser.dart';
 import 'source/json_source_parser.dart';
 import 'source/document_merger.dart';
 import 'source/file_pattern.dart';
+import 'stats/message_length.dart';
+import 'stats/translation_stats.dart';
+import 'stats/usage_locator.dart';
 import 'validation/unused_key_scanner.dart';
 import 'source/source_parser.dart';
 import 'source/yaml_source_parser.dart';
@@ -108,6 +111,8 @@ final class GenerationResult {
     this.coverage = const [],
     this.overrides = const OverrideCatalog([]),
     this.linkedKeys = const {},
+    this.lengths = const {},
+    this.namespaceTypes = const {},
   });
 
   /// Everything reported along the way, in stage order.
@@ -144,6 +149,12 @@ final class GenerationResult {
   /// named in Dart is used, and reporting it would be the one direction that
   /// scan must not err in — a suggestion to delete a key the build depends on.
   final Set<String> linkedKeys;
+
+  /// How long each of [keys] is, per key and then per locale file tag.
+  final Map<String, Map<String, MessageLength>> lengths;
+
+  /// Member path from the root of every namespace, per generated type.
+  final Map<String, List<String>> namespaceTypes;
 
   /// How many warnings `ignore_diagnostics` dropped.
   ///
@@ -391,6 +402,57 @@ final class L10nPlusGenerator {
     for (final child in namespace.children)
       ..._keysOf(child, [...prefix, child.dartName]),
   ];
+
+  static Map<String, List<String>> _namespaceTypes(
+    NamespaceModel namespace, [
+    List<String> path = const [],
+  ]) => {
+    if (!namespace.isRoot) namespace.interfaceName: path,
+    for (final child in namespace.children)
+      ..._namespaceTypes(child, [...path, child.dartName]),
+  };
+
+  /// Reads the project's Dart sources and says how long every message is and
+  /// where it is used.
+  ///
+  /// Searches the files [findUnusedKeys] does. Paths are relative to the
+  /// project, with `/` on every platform.
+  TranslationStats collectStats(GenerationResult result) {
+    final places = UsageLocator.locate(
+      keys: result.keys,
+      sources: [
+        for (final source in _readDartSources())
+          DartSource(
+            path: p.split(p.relative(source.path, from: projectRoot)).join('/'),
+            content: source.content,
+          ),
+      ],
+      names: ApiNames(
+        className: config.className,
+        contextExtension: config.flutter.contextExtension,
+        namespaceTypes: result.namespaceTypes,
+      ),
+    );
+    final base = config.baseLocale.toFileTag();
+    return TranslationStats(
+      baseLocale: base,
+      locales: [
+        base,
+        ...{
+          for (final lengths in result.lengths.values) ...lengths.keys,
+        }.where((tag) => tag != base).toList()..sort(),
+      ],
+      messages: [
+        for (final key in result.keys)
+          MessageStats(
+            key: key.path,
+            lengths: result.lengths[key.path] ?? const {},
+            places: places[key.path] ?? const [],
+            isLinked: result.linkedKeys.contains(key.path),
+          ),
+      ],
+    );
+  }
 
   /// Reads the project's Dart sources and reports translations nothing uses.
   ///
@@ -667,6 +729,8 @@ final class L10nPlusGenerator {
       coverage: _coverageOf(model),
       overrides: emitter.overrides,
       linkedKeys: linkedKeys,
+      lengths: MessageMeasurer.measure(model),
+      namespaceTypes: _namespaceTypes(model.root),
     );
   }
 

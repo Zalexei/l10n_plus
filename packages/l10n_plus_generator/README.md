@@ -15,6 +15,7 @@ dart run l10n_plus_generator generate           # write the generated files
 dart run l10n_plus_generator generate --watch   # and again on every change
 dart run l10n_plus_generator analyze            # validate only, non-zero on error
 dart run l10n_plus_generator unused             # translations nothing uses
+dart run l10n_plus_generator stats              # how long each message is, and where it is used
 dart run l10n_plus_generator export             # hand off to a translator: csv or arb
 dart run l10n_plus_generator import --from=...  # take it back, dry run until --write
 dart run l10n_plus_generator check-overrides    # validate runtime override bundles
