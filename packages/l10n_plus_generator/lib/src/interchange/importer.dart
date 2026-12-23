@@ -136,6 +136,10 @@ abstract final class TranslationImporter {
     final baseTexts = {
       for (final entry in catalog.entries) entry.key: entry.baseText,
     };
+    final finished = {
+      for (final entry in bundle.entries)
+        if (entry.unfinished == null) (entry.localeTag, entry.key),
+    };
     final seen = <(String, String)>{};
     final unfinished = <InterchangeEntry>[];
     final reportedKeys = <String>{};
@@ -204,6 +208,22 @@ abstract final class TranslationImporter {
             ),
           );
         }
+        continue;
+      }
+
+      // A draft next to the finished translation it was a draft of.
+      if (entry.unfinished != null &&
+          finished.contains((entry.localeTag, entry.key))) {
+        diagnostics.add(
+          Diagnostic.warning(
+            code: 'duplicate_interchange_key',
+            message:
+                'Ignoring an unfinished "${entry.localeTag}" translation of '
+                '"${entry.key}": there is a finished one.',
+            span: entry.span,
+            translationKey: entry.key,
+          ),
+        );
         continue;
       }
 

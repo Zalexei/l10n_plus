@@ -1320,7 +1320,19 @@ it.
 attributes each format defines for a name the software uses, and what is read
 back first. The locale comes from the file, unless only the file's *name* is a
 locale the project has: a service that writes `ru_RU` into `ru.po` still means
-`ru`.
+`ru`. When the two contradict each other — two locales of the project, or
+another language altogether — nothing is imported, because either guess could
+write one language over another. The name does not count when the file holds
+several languages or is named after its source. A file in the base locale is
+skipped: the text translations are made from is not a translation.
+
+**Text that is not in the file is never guessed.** An XLIFF element that stands
+for code without holding it (`<x/>`, an empty `<ph/>`), or a tag left unescaped,
+keeps the message out with `unsupported_interchange_entry`. A character
+reference XML does not define, such as `&nbsp;`, is an error: `package:xml`
+passes it through as it is written, and it would end up in the translation. Line
+breaks around a text count as a printer's unless `xml:space="preserve"` applies
+or the base text has them too.
 
 **An ICU plural is never split into gettext's `msgstr[n]`.** Those forms have no
 `=0`, no `select` and no plural inside a sentence, so the split loses text and

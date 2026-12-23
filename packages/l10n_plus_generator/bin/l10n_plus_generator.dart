@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:l10n_plus/l10n_plus.dart';
 import 'package:l10n_plus_generator/l10n_plus_generator.dart';
+import 'package:l10n_plus_generator/src/interchange/catalog.dart'
+    show unreadableFile;
 import 'package:l10n_plus_generator/src/nearest_key.dart';
 import 'package:path/path.dart' as p;
 
@@ -847,7 +849,7 @@ int _export({
       .where((locale) => locale.untranslated > 0)
       .toList(growable: false);
   if (behind.isEmpty) {
-    stdout.writeln('Every locale is complete.');
+    if (result.omitted.isEmpty) stdout.writeln('Every locale is complete.');
     return 0;
   }
   final width = behind
@@ -867,6 +869,22 @@ int _export({
 /// The interchange format [file] is in, going by its extension.
 InterchangeFormat? _formatOf(File file) =>
     InterchangeFormat.ofExtension(p.extension(file.path).replaceFirst('.', ''));
+
+/// The format other than CSV that [content] seems to be in, or `null`.
+///
+/// Only for the advice about an extension that says nothing: a guess is good
+/// enough to suggest and not to import by.
+InterchangeFormat? _looksLike(String content) {
+  final text = content.trimLeft();
+  if (text.startsWith('<') && text.contains('<xliff')) {
+    return InterchangeFormat.xliff;
+  }
+  if (RegExp(r'^msgid\s+"', multiLine: true).hasMatch(text)) {
+    return InterchangeFormat.po;
+  }
+  if (text.startsWith('{')) return InterchangeFormat.arb;
+  return null;
+}
 
 /// Puts what the translators sent back into the project's own files.
 ///
@@ -961,14 +979,8 @@ int _import({
     if (isDirectory && _formatOf(file) != resolved) continue;
     try {
       files.add((uri: file.uri, content: file.readAsStringSync()));
-    } on FileSystemException {
-      _report([
-        Diagnostic.error(
-          code: 'invalid_interchange',
-          message: 'Could not read "${file.path}" as UTF-8 text.',
-          details: 'Save it in UTF-8 and import again.',
-        ),
-      ], highlight: highlight);
+    } on FileSystemException catch (error) {
+      _report([unreadableFile(file.path, error)], highlight: highlight);
       return _exitCodeDiagnostics;
     }
   }
@@ -985,7 +997,26 @@ int _import({
     return _exitCodeDiagnostics;
   }
 
+  if (format == null && !isDirectory && _formatOf(inside.single) == null) {
+    final likely = _looksLike(files.single.content);
+    if (likely != null) {
+      _report([
+        Diagnostic.error(
+          code: 'invalid_interchange',
+          message:
+              'The extension of "$from" does not say what it is, and it looks '
+              'like ${likely.name}.',
+          details: 'Pass --format=${likely.name}.',
+        ),
+      ], highlight: highlight);
+      return _exitCodeDiagnostics;
+    }
+  }
+
   final knownLocales = {for (final locale in catalog.locales) locale.tag};
+  final baseTexts = {
+    for (final entry in catalog.entries) entry.key: entry.baseText,
+  };
   final bundle = switch (resolved) {
     InterchangeFormat.csv => InterchangeBundle.readCsv(
       content: files.single.content,
@@ -1000,12 +1031,15 @@ int _import({
       files: files,
       diagnostics: diagnostics,
       knownLocales: knownLocales,
+      baseLocale: catalog.base.locale,
+      baseTexts: baseTexts,
     ),
     InterchangeFormat.xliff => InterchangeBundle.readXliff(
       files: files,
       diagnostics: diagnostics,
       knownLocales: knownLocales,
       baseLocale: catalog.base.locale,
+      baseTexts: baseTexts,
     ),
   };
 
@@ -1054,10 +1088,12 @@ int _import({
   }
 
   if (result.isEmpty) {
+    // Counted, because entries may also have been skipped with a warning.
+    final matching = result.locales.fold(0, (sum, l) => sum + l.unchanged);
     stdout.writeln(
-      result.unfinished.isEmpty
-          ? 'Nothing to import: every message already matches.'
-          : 'Nothing to import: every finished message already matches.',
+      matching > 0
+          ? 'Nothing to import: $matching translation(s) already match.'
+          : 'Nothing to import: no translation here can be used.',
     );
     return 0;
   }

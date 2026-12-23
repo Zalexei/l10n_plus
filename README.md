@@ -1820,7 +1820,8 @@ exactly the one somebody is exporting for. Parse errors still stop them.
 PO and XLIFF say more than a text, and `import` listens:
 
 * **An unfinished translation is not imported.** `fuzzy` in PO, and `new` or any
-  `needs-…` state in XLIFF, are listed with their keys and left alone.
+  `needs-…` state in XLIFF, are listed with their keys and left alone. When the
+  same message is there finished as well, the finished one is imported.
 * **A translation of an older text is named.** Both formats carry the text they
   were translated from. When the base locale says something else by now, the
   translation is imported with a `stale_translation` warning.
@@ -1828,7 +1829,12 @@ PO and XLIFF say more than a text, and `import` listens:
   plural forms have no `=0` and no `select`. PO entries carry the
   `icu-message-format` flag, by which Weblate checks the syntax. An entry that
   comes back split into `msgstr[0]`, `msgstr[1]`, or with an XLIFF element where
-  a placeholder was, is `unsupported_interchange_entry` and is skipped.
+  a placeholder or a tag was, is `unsupported_interchange_entry` and is skipped.
+* **The locale has to be clear.** When a file is named after one locale of the
+  project and says inside that it is in another language, nothing is imported;
+  `ru_RU` inside `ru.po` is fine. A file in the base locale is skipped with
+  `base_interchange_locale`: PO and XLIFF carry translations, not the text they
+  are made from.
 * **XLIFF is 1.2 only**, the version Lokalise takes for web and mobile projects
   and the one Crowdin documents. Version 2 is a different format.
 
@@ -1840,7 +1846,8 @@ What it will not do:
 * **Delete nothing, reorder nothing.** A key dropped from the hand-off file
   stays as it was.
 * **An empty cell means "nothing supplied"**, never "set this to empty", so a
-  blank column cannot wipe a translation.
+  blank column cannot wipe a translation. In PO and XLIFF, neither can a
+  translation of nothing but spaces or line breaks.
 * **Descriptions are read-only**, and the exported ARB carries only what a
   translator needs — it is not a replacement for your own bundle.
 

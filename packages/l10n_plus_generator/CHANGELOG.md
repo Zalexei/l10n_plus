@@ -10,9 +10,16 @@
   `new` and `needs-…` in XLIFF) and lists them, and warns with
   `stale_translation` when the base text is no longer the one a translation
   was made from.
+* `import` refuses a PO or XLIFF file whose name and declared language
+  contradict each other, and skips one in the base locale
+  (`base_interchange_locale`).
 * `import` no longer crashes when a file has two translations of one message.
-  The first is taken, with a `duplicate_interchange_key` warning.
-* `import` reports a file that is not UTF-8 instead of crashing.
+  The first is taken, or the finished one when the other is a draft, with a
+  `duplicate_interchange_key` warning.
+* `import` and `export` report a file that is not UTF-8 (`unreadable_file`)
+  instead of crashing, the project's own translation files included.
+* `import` says how many translations already match, and suggests `--format`
+  for a file whose extension does not say what it is.
 * `InterchangeFormat` has two more values, so an exhaustive `switch` over it
   needs them. New dependency: `xml`.
 

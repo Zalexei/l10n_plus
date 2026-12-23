@@ -211,7 +211,7 @@ abstract final class Po {
           if (startsEntry && !draft.hasNoFields) {
             finish(start);
           }
-          field = draft.open(name, start);
+          field = draft.open(name, start, form: keyword.group(2));
         }
         final quote = keyword == null ? 0 : keyword.end;
         final current = field;
@@ -288,7 +288,7 @@ final class _Draft {
   bool get hasNoFields => context == null && id == null && text == null;
   bool get isContextOnly => context != null && id == null && text == null;
 
-  _Field open(String keyword, int start) {
+  _Field open(String keyword, int start, {String? form}) {
     final field = _Field(start);
     switch (keyword) {
       case 'msgctxt':
@@ -300,7 +300,13 @@ final class _Draft {
       case 'msgstr':
         // Only the first form is kept: an entry with several is reported and
         // skipped, and reporting it needs no more than where it is.
-        text ??= field;
+        if (text == null) {
+          text = field;
+        } else if (form != null) {
+          isPlural = true;
+        } else {
+          throw PoException('A second msgstr in one entry', start);
+        }
     }
     return field;
   }

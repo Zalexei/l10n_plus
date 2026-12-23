@@ -282,7 +282,7 @@ final class KeyedIgnore {
 /// does not exist from one that does — a silently misspelled entry would
 /// leave the warning it was meant to silence in place and say nothing.
 ///
-/// It is checked against the source by `diagnostic_codes_test.dart`, so a new
+/// It is checked against the source by `ignore_diagnostics_test.dart`, so a new
 /// code that is never registered here fails the build rather than becoming
 /// something no project can configure.
 abstract final class DiagnosticCodes {
@@ -296,7 +296,6 @@ abstract final class DiagnosticCodes {
     'argument_kind_mismatch',
     'conflicting_currency_code',
     'conflicting_key_kind',
-    'duplicate_interchange_key',
     'duplicate_key',
     'duplicate_override_locale',
     'empty_key',
@@ -342,6 +341,7 @@ abstract final class DiagnosticCodes {
     'missing_placeholder',
     'missing_placeholder_format',
     'no_translation_files',
+    'nothing_to_export',
     'orphan_metadata',
     'override_contains_icu',
     'override_contains_link',
@@ -357,7 +357,6 @@ abstract final class DiagnosticCodes {
     'rich_unsupported_link',
     'select_branch_collision',
     'select_branch_mismatch',
-    'stale_translation',
     'type_name_collision',
     'unaddressable_dynamic_key',
     'unexpected_currency_code',
@@ -369,8 +368,8 @@ abstract final class DiagnosticCodes {
     'unknown_override_locale',
     'unknown_override_placeholder',
     'unknown_plural_language',
+    'unreadable_file',
     'unsupported_currency_option',
-    'unsupported_interchange_entry',
     'unsupported_placeholder_format',
     'unsupported_placeholder_type',
   };
@@ -382,9 +381,11 @@ abstract final class DiagnosticCodes {
   /// `extra_key` until `extra_keys: warn`. Listing them here does not make the
   /// error form ignorable: [DiagnosticCollector] drops warnings only.
   static const Set<String> suppressible = {
+    'base_interchange_locale',
     'bidi_isolation_off',
     'currency_options_mismatch',
     'dropped_placeholder_format',
+    'duplicate_interchange_key',
     'extra_key',
     'fill_direction_mismatch',
     'format_style_mismatch',
@@ -397,6 +398,7 @@ abstract final class DiagnosticCodes {
     'missing_key',
     'missing_plural_category',
     'renamed_key',
+    'stale_translation',
     'unknown_config_key',
     'unknown_interchange_column',
     'unknown_interchange_key',
@@ -404,6 +406,7 @@ abstract final class DiagnosticCodes {
     'unknown_metadata_attribute',
     'unplaceable_key',
     'unrecognized_file_name',
+    'unsupported_interchange_entry',
     'unsupported_optional_parameter',
     'unused_ignore',
     'unused_key',

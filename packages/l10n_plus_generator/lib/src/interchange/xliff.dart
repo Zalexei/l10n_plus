@@ -15,6 +15,8 @@ final class XliffUnit {
     this.state,
     this.notes = const [],
     this.lostMarkup,
+    this.isSourceWhole = true,
+    this.preservesSpace = false,
   });
 
   /// `resname`, or `id` when there is none.
@@ -46,6 +48,14 @@ final class XliffUnit {
   /// `<x id="1"/>` says that something was here and not what, so the text
   /// cannot be put back together. `null` when there is none.
   final String? lostMarkup;
+
+  /// Whether [source] is all of the source, with no such element in it.
+  final bool isSourceWhole;
+
+  /// Whether `xml:space="preserve"` applies, on the unit or around it.
+  ///
+  /// Without it, line breaks at the ends of a text may be a pretty printer's.
+  final bool preservesSpace;
 
   /// Offset of the unit's opening tag.
   final int start;
@@ -155,14 +165,16 @@ abstract final class Xliff {
   static List<XliffUnit> decode(String content) {
     final units = <XliffUnit>[];
     final path = <String>[];
+    final preserved = <bool>[];
     String? sourceLanguage;
     String? targetLanguage;
     _UnitDraft? draft;
     var sawRoot = false;
 
     void close() {
+      final unit = draft?..close(path.length);
       final name = path.removeLast();
-      final unit = draft;
+      preserved.removeLast();
       if (name == 'trans-unit' && unit != null) {
         units.add(unit.build(sourceLanguage, targetLanguage));
         draft = null;
@@ -185,22 +197,43 @@ abstract final class Xliff {
               _checkRoot(event, start);
             }
             path.add(name);
+            final space = _valueOf(event, 'xml:space');
+            preserved.add(
+              space == null
+                  ? preserved.lastOrNull ?? false
+                  : space == 'preserve',
+            );
             final unit = draft;
+            if (name == 'file' || name == 'trans-unit') {
+              _checkReferences(content, start, event.stop ?? start);
+            }
             if (name == 'file') {
               sourceLanguage = _valueOf(event, 'source-language');
               targetLanguage = _valueOf(event, 'target-language');
             } else if (name == 'trans-unit') {
               final id =
                   _valueOf(event, 'resname') ?? _valueOf(event, 'id') ?? '';
-              draft = _UnitDraft(id, start, event.stop ?? start, path.length);
+              draft = _UnitDraft(
+                id,
+                start,
+                event.stop ?? start,
+                path.length,
+                preservesSpace: preserved.last,
+              );
             } else if (unit != null) {
-              unit.open(event, path.length);
+              unit.open(event, path.length, preserved: preserved.last);
             }
             if (event.isSelfClosing) close();
           case XmlEndElementEvent():
             close();
           case XmlTextEvent(:final value):
-            draft?.write(path, value);
+            final unit = draft;
+            if (unit == null) break;
+            if (unit.isText(path)) {
+              final start = event.start ?? 0;
+              _checkReferences(content, start, event.stop ?? start);
+            }
+            unit.write(path, value);
           case XmlCDATAEvent(:final value):
             draft?.write(path, value);
           default:
@@ -218,6 +251,43 @@ abstract final class Xliff {
     if (!sawRoot) throw const XliffException('The file is empty', 0);
     return units;
   }
+
+  /// Refuses a reference between [start] and [end] that stands for nothing.
+  ///
+  /// The parser leaves one it does not know as it is, and `&nbsp;` would
+  /// become part of the translation. A document type may define more names,
+  /// and it is not read.
+  static void _checkReferences(String content, int start, int end) {
+    for (final match in _reference.allMatches(content.substring(start, end))) {
+      final digits = match.group(2);
+      if (digits == null) {
+        if (_entities.contains(match.group(3))) continue;
+      } else {
+        final code = int.tryParse(
+          digits,
+          radix: match.group(1)!.isEmpty ? 10 : 16,
+        );
+        if (code != null &&
+            code <= 0x10FFFF &&
+            canEncode(String.fromCharCode(code))) {
+          continue;
+        }
+      }
+      throw XliffException(
+        'Unknown character reference "${match.group(0)}"',
+        start + match.start,
+        details:
+            'XML itself has only &amp;, &lt;, &gt;, &quot; and &apos;. Write '
+            'the character itself, or its number, such as &#160;.',
+      );
+    }
+  }
+
+  static final RegExp _reference = RegExp(
+    r'&(?:#([xX]?)([0-9a-fA-F]+)|([^\s&;<]*));',
+  );
+
+  static const Set<String> _entities = {'amp', 'lt', 'gt', 'quot', 'apos'};
 
   static void _checkRoot(XmlStartElementEvent root, int start) {
     if (root.localName != 'xliff') {
@@ -249,7 +319,13 @@ abstract final class Xliff {
 
 /// A unit being read.
 final class _UnitDraft {
-  _UnitDraft(this.id, this.start, this.end, this.depth);
+  _UnitDraft(
+    this.id,
+    this.start,
+    this.end,
+    this.depth, {
+    required this.preservesSpace,
+  });
 
   final String id;
   final int start;
@@ -265,27 +341,72 @@ final class _UnitDraft {
   StringBuffer? target;
   String? state;
   String? lostMarkup;
+  bool isSourceWhole = true;
+  bool preservesSpace;
   final List<StringBuffer> notes = [];
   String? _child;
 
-  /// Inline elements that stand for text rather than wrap it.
-  static const Set<String> _placeholders = {'x', 'bx', 'ex', 'g'};
+  /// Elements that hold the code they stand for, which are open now: name,
+  /// depth and how long the text was before them.
+  final List<(String, int, int)> _codes = [];
 
-  void open(XmlStartElementEvent event, int elementDepth) {
+  /// Inline elements that hold the original code, when they hold anything.
+  static const Set<String> _codeElements = {'bpt', 'ept', 'ph', 'it'};
+
+  /// Inline elements that only mark the text inside them.
+  static const Set<String> _transparent = {'mrk', 'sub'};
+
+  StringBuffer? get _text => switch (_child) {
+    'source' => source,
+    'target' => target,
+    _ => null,
+  };
+
+  void _lose(String name) {
+    if (_child == 'source') {
+      isSourceWhole = false;
+    } else {
+      lostMarkup ??= name;
+    }
+  }
+
+  /// Whether [path] leads into the source or the target.
+  bool isText(List<String> path) =>
+      path.length > depth &&
+      (path[depth] == 'source' || path[depth] == 'target');
+
+  void open(
+    XmlStartElementEvent event,
+    int elementDepth, {
+    required bool preserved,
+  }) {
     final name = event.localName;
     if (elementDepth == depth + 1) {
       _child = name;
       if (name == 'target') {
         target = StringBuffer();
         state = Xliff._valueOf(event, 'state');
+        preservesSpace = preserved;
       } else if (name == 'note') {
         notes.add(StringBuffer());
       }
       return;
     }
-    if (_child == 'target' && _placeholders.contains(name)) {
-      lostMarkup ??= name;
+    final text = _text;
+    if (text == null || _transparent.contains(name)) return;
+    if (_codeElements.contains(name)) {
+      _codes.add((name, elementDepth, text.length));
+    } else {
+      // `x`, `bx`, `ex` and `g` stand for code that is not here, and anything
+      // else is a tag somebody typed without escaping it.
+      _lose(name);
     }
+  }
+
+  void close(int elementDepth) {
+    if (_codes.isEmpty || _codes.last.$2 != elementDepth) return;
+    final (name, _, before) = _codes.removeLast();
+    if ('$_text'.substring(before).trim().isEmpty) _lose(name);
   }
 
   void write(List<String> path, String text) {
@@ -309,6 +430,8 @@ final class _UnitDraft {
     targetLanguage: targetLanguage,
     notes: [for (final note in notes) note.toString()],
     lostMarkup: lostMarkup,
+    isSourceWhole: isSourceWhole,
+    preservesSpace: preservesSpace,
     start: start,
     end: end,
   );

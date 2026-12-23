@@ -9,6 +9,21 @@ import '../diagnostic.dart';
 import '../pipeline.dart';
 import '../source/source_parser.dart';
 
+/// What to say about a file that could not be read as text.
+///
+/// Dart reports bytes that are not UTF-8 the way it reports a file it may not
+/// open, except that only the second comes from the operating system.
+Diagnostic unreadableFile(String path, FileSystemException error) {
+  final cause = error.osError;
+  return Diagnostic.error(
+    code: 'unreadable_file',
+    message: cause == null
+        ? 'Could not read "$path" as UTF-8 text.'
+        : 'Could not read "$path": ${cause.message}.',
+    details: cause == null ? 'Save it in UTF-8 and try again.' : null,
+  );
+}
+
 /// The source format one translation file is written in.
 ///
 /// The parsers are matched by extension and then forgotten, because nothing
@@ -244,6 +259,7 @@ final class TranslationCatalog {
           ..sort((a, b) => a.path.compareTo(b.path));
 
     final byLocale = <String, List<CatalogFile>>{};
+    var allRead = true;
     for (final file in files) {
       final extension = p.extension(file.path).replaceFirst('.', '');
       final parser = byExtension[extension]!;
@@ -257,7 +273,16 @@ final class TranslationCatalog {
       final matched = config.pathPattern.match(relative);
       if (matched == null && !parser.declaresLocale) continue;
 
-      final content = file.readAsStringSync();
+      final String content;
+      try {
+        content = file.readAsStringSync();
+      } on FileSystemException catch (error) {
+        allRead = false;
+        diagnostics.add(
+          unreadableFile(p.relative(file.path, from: projectRoot), error),
+        );
+        continue;
+      }
       final document = parser.parse(
         content: content,
         uri: file.uri,
@@ -278,6 +303,10 @@ final class TranslationCatalog {
         ),
       );
     }
+
+    // Reported file by file, and a locale that seems missing because its file
+    // could not be read is not another mistake.
+    if (!allRead) return null;
 
     final baseTag = config.baseLocale.toFileTag();
     if (!byLocale.containsKey(baseTag)) {

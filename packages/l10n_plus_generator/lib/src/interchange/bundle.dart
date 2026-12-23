@@ -310,13 +310,22 @@ final class InterchangeBundle {
   ///
   /// [knownLocales] are the project's own locales, as file tags: a service
   /// that calls the language of `ru.po` `ru_RU` still means the project's
-  /// `ru`.
+  /// `ru`. A file for [baseLocale] is skipped, because the base text is what a
+  /// translation is made from. [baseTexts] are the project's base messages by
+  /// key, which tell a blank translation from a message that is a blank.
   static InterchangeBundle? readPo({
     required List<({Uri uri, String content})> files,
     required DiagnosticCollector diagnostics,
     Set<String> knownLocales = const {},
+    L10nLocale? baseLocale,
+    Map<String, String> baseTexts = const {},
   }) {
-    final builder = _BundleBuilder(diagnostics, knownLocales);
+    final builder = _BundleBuilder(
+      diagnostics,
+      knownLocales: knownLocales,
+      baseLocale: baseLocale,
+      baseTexts: baseTexts,
+    );
     for (final file in files) {
       final source = SourceFile.fromString(file.content, url: file.uri);
       final List<PoEntry> entries;
@@ -372,16 +381,22 @@ final class InterchangeBundle {
 
   /// Reads one or more XLIFF 1.2 files.
   ///
-  /// The key is `resname`, or `id` where there is none. [knownLocales] is as
-  /// in [readPo]; [baseLocale] is the project's, and a file translated from
-  /// another language says nothing about whether the base text has changed.
+  /// The key is `resname`, or `id` where there is none. The other parameters
+  /// are as in [readPo]. A file translated from a language other than
+  /// [baseLocale] says nothing about whether the base text has changed.
   static InterchangeBundle? readXliff({
     required List<({Uri uri, String content})> files,
     required DiagnosticCollector diagnostics,
     Set<String> knownLocales = const {},
     L10nLocale? baseLocale,
+    Map<String, String> baseTexts = const {},
   }) {
-    final builder = _BundleBuilder(diagnostics, knownLocales);
+    final builder = _BundleBuilder(
+      diagnostics,
+      knownLocales: knownLocales,
+      baseLocale: baseLocale,
+      baseTexts: baseTexts,
+    );
     for (final file in files) {
       // A reader of XML turns CRLF into LF, and the parser leaves that to us.
       final content = file.content.replaceAll('\r\n', '\n');
@@ -400,6 +415,7 @@ final class InterchangeBundle {
         continue;
       }
 
+      final targets = {for (final unit in units) ?unit.targetLanguage};
       final tags = <String?, String?>{};
       for (final unit in units) {
         final tag = tags.putIfAbsent(
@@ -408,6 +424,8 @@ final class InterchangeBundle {
             file.uri,
             declared: unit.targetLanguage,
             howToDeclare: 'a "target-language"',
+            source: unit.sourceLanguage,
+            isOneOfSeveral: targets.length > 1,
           ),
         );
         if (tag == null) continue;
@@ -419,8 +437,8 @@ final class InterchangeBundle {
             span,
             'its target has a <$markup> element in place of text',
             'What the element stood for is not in the file, so the message '
-                'cannot be put back together. "export" writes placeholders as '
-                'plain text; keep them that way.',
+                'cannot be put back together. "export" writes placeholders and '
+                'tags as plain text; keep them that way.',
           );
           continue;
         }
@@ -429,13 +447,18 @@ final class InterchangeBundle {
             baseLocale == null ||
             from == null ||
             from.language == baseLocale.language;
+        String textOf(String text) => unit.preservesSpace
+            ? text
+            : _withoutLayout(text, like: baseTexts[unit.id]);
         builder.add(
           InterchangeEntry(
             localeTag: tag,
             key: unit.id,
-            text: unit.target ?? '',
+            text: textOf(unit.target ?? ''),
             span: span,
-            sourceText: sameSource ? unit.source : null,
+            sourceText: sameSource && unit.isSourceWhole
+                ? textOf(unit.source)
+                : null,
             unfinished: _unfinishedStates.contains(unit.state)
                 ? unit.state
                 : null,
@@ -446,6 +469,21 @@ final class InterchangeBundle {
     }
     return builder.build('XLIFF');
   }
+
+  /// [text] without the line breaks and indentation a pretty printer put
+  /// around it, unless the base text [like] has a line break there itself.
+  static String _withoutLayout(String text, {required String? like}) {
+    var result = text;
+    for (final edge in [_leadingLayout, _trailingLayout]) {
+      if (like == null || !edge.hasMatch(like)) {
+        result = result.replaceFirst(edge, '');
+      }
+    }
+    return result;
+  }
+
+  static final RegExp _leadingLayout = RegExp(r'^[ \t]*\n[ \t\n]*');
+  static final RegExp _trailingLayout = RegExp(r'[ \t\n]*\n[ \t]*$');
 
   /// States XLIFF 1.2 defines for a target somebody still has to look at.
   static const Set<String> _unfinishedStates = {
@@ -467,10 +505,19 @@ final class InterchangeBundle {
 
 /// What reading PO and reading XLIFF have in common.
 final class _BundleBuilder {
-  _BundleBuilder(this.diagnostics, this.knownLocales);
+  _BundleBuilder(
+    this.diagnostics, {
+    required this.knownLocales,
+    required L10nLocale? baseLocale,
+    required this.baseTexts,
+  }) : baseTag = baseLocale?.toFileTag(),
+       baseLanguage = baseLocale?.language;
 
   final DiagnosticCollector diagnostics;
   final Set<String> knownLocales;
+  final String? baseTag;
+  final String? baseLanguage;
+  final Map<String, String> baseTexts;
 
   final List<InterchangeEntry> _entries = [];
   final Map<String, SourceSpan> _keySpans = {};
@@ -499,21 +546,59 @@ final class _BundleBuilder {
     );
   }
 
-  /// The project's name for the locale of the file at [uri].
+  /// The project's name for the locale of the file at [uri], or `null` when
+  /// the file is not to be read, which has been reported by then.
   ///
   /// The file's own statement wins, unless only its name is a locale the
-  /// project has.
+  /// project has. When the two contradict each other, one of them is wrong and
+  /// guessing which would put one language into the file of another.
+  ///
+  /// [source] is the language the file says it was translated from, which a
+  /// file may well be named after. A file with [isOneOfSeveral] languages in
+  /// it is not named after any of them.
   String? localeOf(
     Uri uri, {
     required String? declared,
     required String howToDeclare,
+    String? source,
+    bool isOneOfSeveral = false,
   }) {
     final name = uri.pathSegments.isEmpty ? '' : uri.pathSegments.last;
     final dot = name.lastIndexOf('.');
-    final stated = L10nLocale.tryParse(declared ?? '')?.toFileTag();
-    final named = L10nLocale.tryParse(
+    final statedLocale = L10nLocale.tryParse(declared ?? '');
+    var namedLocale = L10nLocale.tryParse(
       dot < 0 ? name : name.substring(0, dot),
-    )?.toFileTag();
+    );
+    if (statedLocale != null &&
+        namedLocale != null &&
+        (isOneOfSeveral ||
+            namedLocale.toFileTag() ==
+                L10nLocale.tryParse(source ?? '')?.toFileTag())) {
+      namedLocale = null;
+    }
+    final stated = statedLocale?.toFileTag();
+    final named = namedLocale?.toFileTag();
+
+    if (statedLocale != null &&
+        namedLocale != null &&
+        stated != named &&
+        knownLocales.contains(named) &&
+        (knownLocales.contains(stated) ||
+            _isAnotherLanguage(statedLocale, namedLocale))) {
+      _failed = true;
+      diagnostics.add(
+        Diagnostic.error(
+          code: 'invalid_interchange',
+          message:
+              '"$name" is named after "$named" and says inside that it is '
+              '"$stated".',
+          details:
+              'Importing it could put one language into the file of another. '
+              'Rename the file, or correct $howToDeclare in it.',
+        ),
+      );
+      return null;
+    }
 
     final String? tag;
     if (stated != null && knownLocales.contains(stated)) {
@@ -536,9 +621,44 @@ final class _BundleBuilder {
       );
       return null;
     }
+    if (tag == baseTag) {
+      _sawMessage = true;
+      diagnostics.add(
+        Diagnostic.warning(
+          code: 'base_interchange_locale',
+          message:
+              'Ignoring "$name": it is in "$tag", the base locale, which '
+              'translations are made from.',
+          details:
+              'Change the base text in the project\'s own files, or import it '
+              'from a CSV.',
+        ),
+      );
+      return null;
+    }
     if (!_localeTags.contains(tag)) _localeTags.add(tag);
     return tag;
   }
+
+  /// Whether [stated], which is not a locale of the project, contradicts the
+  /// file's name.
+  ///
+  /// `ru_RU` in `ru.po` does not, and neither does the base language: that is
+  /// a header nobody changed when the translation was started.
+  bool _isAnotherLanguage(L10nLocale stated, L10nLocale named) {
+    String current(String language) => _renamedLanguages[language] ?? language;
+    return stated.language != baseLanguage &&
+        current(stated.language) != current(named.language);
+  }
+
+  /// Codes some tools still write, and what each is called now.
+  static const Map<String, String> _renamedLanguages = {
+    'in': 'id',
+    'iw': 'he',
+    'ji': 'yi',
+    'no': 'nb',
+    'tl': 'fil',
+  };
 
   void unsupported(String key, SourceSpan span, String reason, String details) {
     _sawMessage = true;
@@ -556,8 +676,14 @@ final class _BundleBuilder {
   void add(InterchangeEntry entry, SourceSpan keySpan) {
     _sawMessage = true;
     _keySpans.putIfAbsent(entry.key, () => keySpan);
-    // Empty is "not translated yet", as in every other format.
-    if (entry.text.isNotEmpty) _entries.add(entry);
+    // Empty is "not translated yet", as in every other format, and so is a
+    // blank that an editor left where a translation would be.
+    if (entry.text.isEmpty) return;
+    if (entry.text.trim().isEmpty) {
+      final base = baseTexts[entry.key] ?? entry.sourceText;
+      if (base == null || base.trim().isNotEmpty) return;
+    }
+    _entries.add(entry);
   }
 
   InterchangeBundle? build(String formatName) {

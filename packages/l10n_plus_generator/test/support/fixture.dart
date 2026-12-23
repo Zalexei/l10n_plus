@@ -85,26 +85,24 @@ List<String> errorsOf(GenerationResult result) => result.diagnostics
     .map((d) => d.code)
     .toList(growable: false);
 
-/// The text of every Dart file in the generator's `lib/`.
+/// The text of every Dart file in the generator's `lib/` and `bin/`.
 ///
 /// For tests that assert something about the source itself, such as that no
 /// diagnostic code is missing from the registry that makes it configurable.
 List<String> libSources() {
-  final root = Directory(
-    p.join(
-      p.dirname(
-        p.dirname(
-          Isolate.resolvePackageUriSync(
-            Uri.parse('package:l10n_plus_generator/l10n_plus_generator.dart'),
-          )!.toFilePath(),
-        ),
-      ),
-      'lib',
+  final root = p.dirname(
+    p.dirname(
+      Isolate.resolvePackageUriSync(
+        Uri.parse('package:l10n_plus_generator/l10n_plus_generator.dart'),
+      )!.toFilePath(),
     ),
   );
   return [
-    for (final entity in root.listSync(recursive: true))
-      if (entity is File && p.extension(entity.path) == '.dart')
-        entity.readAsStringSync(),
+    for (final directory in ['lib', 'bin'])
+      for (final entity in Directory(
+        p.join(root, directory),
+      ).listSync(recursive: true))
+        if (entity is File && p.extension(entity.path) == '.dart')
+          entity.readAsStringSync(),
   ];
 }

@@ -363,6 +363,25 @@ ignore_diagnostics:
       );
     });
 
+    test('a code reported as a warning can be turned off', () {
+      final reported = <String>{};
+      final warning = RegExp(
+        r'Diagnostic\.warning\(\s*code:(.*?)message:',
+        dotAll: true,
+      );
+      for (final file in libSources()) {
+        for (final match in warning.allMatches(file)) {
+          reported.addAll(
+            RegExp(
+              "'([a-z][a-z_]*)'",
+            ).allMatches(match.group(1)!).map((code) => code.group(1)!),
+          );
+        }
+      }
+      expect(reported, contains('stale_translation'));
+      expect(reported.intersection(DiagnosticCodes.alwaysErrors), isEmpty);
+    });
+
     test('no code is both always an error and suppressible', () {
       expect(
         DiagnosticCodes.alwaysErrors.intersection(DiagnosticCodes.suppressible),
