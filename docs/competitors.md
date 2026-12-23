@@ -122,7 +122,7 @@ file at all.
 | `const` namespace accessors | **Y — allocation-free, 3.8 ns** | N (`late final`, open request) | ~ | n/a |
 | Generator is `dev_dependencies` only | **Y** (runtime has zero deps) | **N** — `yaml`, `watcher`, `serial_csv` ship in app deps | Y (`intl` only) | N |
 | Material / Cupertino widget strings | N — you add `flutter_localizations` | ~ | **Y — 115+ locales built in** | ~ |
-| TMS integration | Y — ARB and CSV export/import | ~ CSV, Weblate docs, MCP | **Y — ARB is the universal format** | ~ |
+| TMS integration | Y — ARB, CSV, PO and XLIFF export/import | ~ CSV, Weblate docs, MCP | **Y — ARB is the universal format** | ~ |
 | RTL helpers | **Y — direction per locale, warned when the fill crosses it** | N | Y (framework delegate) | ~ |
 | Bidi isolation of interpolated values | **Y — `\u{2068}`/`\u{2069}` in the literal, opt in, warned about** | N | N | N |
 | Published, community, Stack Overflow | ~ published, no community yet | Y | Y | Y |
@@ -294,11 +294,11 @@ and on its own, because it is the only one that touches the runtime:
 
 ## 6. Where we are still behind, in priority order
 
-1. **No PO/XLIFF, and no vendor API.** ARB and CSV now travel; Crowdin,
+1. **No vendor API.** ARB, CSV, PO and XLIFF travel both ways; Crowdin,
    Lokalise and POEditor still mean a human in between.
 2. **No extraction from source**, and `import` writes translations but never
    creates a file or a locale.
-3. **Six CLI commands against `slang`'s ~12** (`edit`, `stats`, `migrate`,
+3. **Eight CLI commands against `slang`'s ~12** (`edit`, `migrate`,
    `clean`, `configure` have no equivalent here).
 4. **No relative links or link modifiers.** `slang` has `@:.sibling`;
    `easy_localization` has `@.upper:key`. Both were refused with the reason

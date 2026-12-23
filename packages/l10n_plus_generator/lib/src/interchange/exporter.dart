@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'bundle.dart';
 import 'catalog.dart';
 import 'csv.dart';
+import 'po.dart';
+import 'xliff.dart';
 
 /// A file `export` wants to write.
 final class ExportFile {
@@ -45,6 +47,7 @@ final class ExportResult {
     required this.files,
     required this.messageCount,
     required this.coverage,
+    this.omitted = const [],
   });
 
   /// The files to write, in the order they should be reported.
@@ -55,6 +58,12 @@ final class ExportResult {
 
   /// Per locale coverage, base locale first.
   final List<ExportCoverage> coverage;
+
+  /// Messages the format has no way to write, and so are in no file.
+  ///
+  /// XML cannot hold most control characters. Writing the message without them
+  /// would have the import put the damaged text back.
+  final List<({String localeTag, String key})> omitted;
 }
 
 /// Writes every message out in a format something else can read.
@@ -71,6 +80,13 @@ abstract final class TranslationExporter {
   }) => switch (format) {
     InterchangeFormat.csv => _csv(catalog, csvFileName),
     InterchangeFormat.arb => _arb(catalog),
+    InterchangeFormat.po => _bilingual(catalog, format, _po),
+    InterchangeFormat.xliff => _bilingual(
+      catalog,
+      format,
+      _xliff,
+      canWrite: Xliff.canEncode,
+    ),
   };
 
   /// Default name of the single file `--format=csv` writes.
@@ -155,6 +171,123 @@ abstract final class TranslationExporter {
       messageCount: catalog.entries.length,
       coverage: _coverageOf(catalog),
     );
+  }
+
+  /// One file per translated locale, each holding the base text as well.
+  ///
+  /// The base locale gets no file: in these formats a file is a translation of
+  /// something into something, and there is nothing English is translated from.
+  static ExportResult _bilingual(
+    TranslationCatalog catalog,
+    InterchangeFormat format,
+    String Function(TranslationCatalog, LocaleCatalog) render, {
+    bool Function(String)? canWrite,
+  }) => ExportResult(
+    files: [
+      for (final locale in catalog.targets)
+        ExportFile(
+          name: '${locale.tag}.${format.extensions.first}',
+          contents: render(catalog, locale),
+        ),
+    ],
+    messageCount: catalog.entries.length,
+    coverage: _coverageOf(catalog),
+    omitted: [
+      if (canWrite != null)
+        for (final locale in catalog.targets)
+          for (final entry in catalog.entries)
+            if (!canWrite(
+              '${entry.baseText}${locale.messages[entry.key]?.raw}',
+            ))
+              (localeTag: locale.tag, key: entry.key),
+    ],
+  );
+
+  /// Gettext PO, with the key as `msgctxt`.
+  ///
+  /// A plural stays one ICU message in one `msgstr`. Gettext's own plural
+  /// forms cannot say `=0`, `select` or a plural inside a sentence, so
+  /// splitting would lose text, and `icu-message-format` is the flag that has
+  /// a service check the syntax instead.
+  ///
+  /// No dates in the header: exporting twice must give the same bytes.
+  static String _po(TranslationCatalog catalog, LocaleCatalog locale) {
+    final buffer = StringBuffer(
+      Po.encodeEntry(
+        id: '',
+        text:
+            'Language: ${locale.tag}\n'
+            'MIME-Version: 1.0\n'
+            'Content-Type: text/plain; charset=UTF-8\n'
+            'Content-Transfer-Encoding: 8bit\n'
+            'X-Generator: l10n_plus\n',
+      ),
+    );
+    for (final entry in catalog.entries) {
+      buffer
+        ..writeln()
+        ..write(
+          Po.encodeEntry(
+            comments: _notes(
+              catalog,
+              entry,
+            ).expand((note) => note.split(_lineBreak)).toList(growable: false),
+            flags: const ['icu-message-format'],
+            context: entry.key,
+            id: entry.baseText,
+            text: locale.messages[entry.key]?.raw ?? '',
+          ),
+        );
+    }
+    return buffer.toString();
+  }
+
+  static final RegExp _lineBreak = RegExp(r'\r\n|\r|\n');
+
+  /// XLIFF 1.2, with the key as both `id` and `resname`.
+  ///
+  /// An untranslated unit has no `target` at all, which is how XLIFF says so.
+  static String _xliff(TranslationCatalog catalog, LocaleCatalog locale) =>
+      Xliff.encode(
+        sourceLanguage: catalog.base.locale.toLanguageTag(),
+        targetLanguage: locale.locale.toLanguageTag(),
+        units: [
+          for (final entry in catalog.entries)
+            if (Xliff.canEncode(
+              '${entry.baseText}${locale.messages[entry.key]?.raw}',
+            ))
+              XliffUnit(
+                id: entry.key,
+                source: entry.baseText,
+                target: locale.messages[entry.key]?.raw,
+                state: 'translated',
+                notes: _notes(
+                  catalog,
+                  entry,
+                ).where(Xliff.canEncode).toList(growable: false),
+                start: 0,
+                end: 0,
+              ),
+        ],
+      );
+
+  /// What a translator should know about [entry]: its description, then one
+  /// line per placeholder the source says something about.
+  static List<String> _notes(TranslationCatalog catalog, CatalogEntry entry) {
+    final declared =
+        catalog.base.messages[entry.key]?.leaf.metadata.placeholders ??
+        const {};
+    return [
+      if (entry.description case final description?) description,
+      for (final MapEntry(key: name, value: placeholder) in declared.entries)
+        if ([
+              ?placeholder.type,
+              if (placeholder.example case final example?) 'e.g. $example',
+              ?placeholder.description,
+            ]
+            case final said when said.isNotEmpty)
+          '{$name}: ${said.join(', ')}',
+    ];
   }
 
   /// The base locale's placeholder declarations, as ARB metadata lines.

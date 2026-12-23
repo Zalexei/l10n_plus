@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+* **PO and XLIFF 1.2** in `export` and `import`: `--format=po` and
+  `--format=xliff`. One file per translated locale, with the base text,
+  descriptions and placeholders beside each translation. A plural stays one
+  ICU message. `import` tells the format by the extension.
+* `import` leaves out translations the file calls unfinished (`fuzzy` in PO,
+  `new` and `needs-…` in XLIFF) and lists them, and warns with
+  `stale_translation` when the base text is no longer the one a translation
+  was made from.
+* `import` no longer crashes when a file has two translations of one message.
+  The first is taken, with a `duplicate_interchange_key` warning.
+* `import` reports a file that is not UTF-8 instead of crashing.
+* `InterchangeFormat` has two more values, so an exhaustive `switch` over it
+  needs them. New dependency: `xml`.
+
 ## 0.2.1
 
 * **`stats` command**: how long every message is in each locale, which

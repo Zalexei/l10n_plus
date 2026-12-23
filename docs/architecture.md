@@ -1302,10 +1302,33 @@ deletes and never reorders, so a key dropped from the hand-off file stays.
 
 The round trip is asserted rather than claimed — export, read back, plan the
 import, and the translation files are byte-identical, over JSON, YAML, ARB and a
-split layout, in both formats, with a count assertion so that "nothing changed"
+split layout, in all four formats, with a count assertion so that "nothing changed"
 cannot pass vacuously. Byte identity alone would pass a tool that silently did
 nothing, so two further tests check that every message survives with its text
 intact and that the encoder reproduces the literal already in the file.
+
+**PO and XLIFF are bilingual, and that is what they add.** A file is a
+translation of something into something, so the base locale has none, and each
+entry carries the text it was made from. `import` compares that text with the
+base locale's and names what has moved on (`stale_translation`), which CSV and
+ARB cannot support. It is a warning and the translation is still taken: whether
+a changed comma matters is for a person to say. A state that means "not
+finished" does keep a translation out, because the file itself says not to use
+it.
+
+**The key is `msgctxt`, and `resname` as well as `id`.** Those are the
+attributes each format defines for a name the software uses, and what is read
+back first. The locale comes from the file, unless only the file's *name* is a
+locale the project has: a service that writes `ru_RU` into `ru.po` still means
+`ru`.
+
+**An ICU plural is never split into gettext's `msgstr[n]`.** Those forms have no
+`=0`, no `select` and no plural inside a sentence, so the split loses text and
+could not be put back. The price is that a translator sees the braces.
+
+`package:xml` reads XLIFF, through its event stream rather than its tree,
+because only events know their offsets and a diagnostic needs one. Both formats
+are written by hand: the output is a dozen lines of fixed shape.
 
 ### Runtime overrides: the text of one branch, and nothing else
 
@@ -2282,11 +2305,11 @@ whole-value span rather than reporting a wrong position.
 
 ## What is intentionally not here
 
-PO/XLIFF/XML/TOML, a vendor API (Crowdin, Lokalise, POEditor), an IDE plugin, a
+PO/XLIFF/XML/TOML as a build source, a vendor API (Crowdin, Lokalise, POEditor), an IDE plugin, a
 hot-reload daemon, a translation editor, dynamic string-keyed lookup, and
 anything that fetches over a network — the application owns the HTTP, the cache
 and the credentials, and this library owns no dependency it could spend on
 them. See `docs/roadmap.md` for the order the rest is expected in.
 
-Runtime overrides and ARB/CSV interchange used to be on this list and are now
-in; `L10nOverrides` and `export`/`import` are described above.
+Runtime overrides and ARB/CSV/PO/XLIFF interchange used to be on this list and
+are now in; `L10nOverrides` and `export`/`import` are described above.

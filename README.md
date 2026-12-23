@@ -1784,18 +1784,29 @@ Strictness is a wall until the strings can leave the repository and come back.
 ```bash
 dart run l10n_plus_generator export                 # l10n_plus_export.csv
 dart run l10n_plus_generator export --format=arb    # one .arb per locale
+dart run l10n_plus_generator export --format=po     # one .po per translated locale
+dart run l10n_plus_generator export --format=xliff  # one .xlf per translated locale
 ```
 
 CSV is one row per message — key, base text, a column per locale — for a
 translator with a spreadsheet. ARB is a bundle per locale, with `@@locale` and
-`@key` metadata, for a TMS.
+`@key` metadata, for a TMS. PO and XLIFF 1.2 are for a translator's own editor
+or an agency: each file holds the base text next to its translation, with
+descriptions and placeholders as notes, and the base locale has no file.
+
+The formats with a file per locale go to `l10n_plus_export/`; `--out` names
+another directory.
 
 Back in:
 
 ```bash
 dart run l10n_plus_generator import --from=hand_off.csv           # dry run
 dart run l10n_plus_generator import --from=hand_off.csv --write
+dart run l10n_plus_generator import --from=l10n_plus_export       # a directory of files
 ```
+
+The extension says which format it is; `--format` settles it when a directory
+holds more than one.
 
 **The dry run is the default**, and prints what each locale would gain or
 change. With `--write`, new text is spliced in at each message's own position,
@@ -1805,6 +1816,21 @@ the diff is the translations and nothing else.
 Both commands run **before** cross-locale validation, on purpose: under the
 default configuration an incomplete locale is an error, and that locale is
 exactly the one somebody is exporting for. Parse errors still stop them.
+
+PO and XLIFF say more than a text, and `import` listens:
+
+* **An unfinished translation is not imported.** `fuzzy` in PO, and `new` or any
+  `needs-…` state in XLIFF, are listed with their keys and left alone.
+* **A translation of an older text is named.** Both formats carry the text they
+  were translated from. When the base locale says something else by now, the
+  translation is imported with a `stale_translation` warning.
+* **A plural stays one ICU message**, in one `msgstr` or `target`: gettext's own
+  plural forms have no `=0` and no `select`. PO entries carry the
+  `icu-message-format` flag, by which Weblate checks the syntax. An entry that
+  comes back split into `msgstr[0]`, `msgstr[1]`, or with an XLIFF element where
+  a placeholder was, is `unsupported_interchange_entry` and is skipped.
+* **XLIFF is 1.2 only**, the version Lokalise takes for web and mobile projects
+  and the one Crowdin documents. Version 2 is a different format.
 
 What it will not do:
 

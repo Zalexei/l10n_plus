@@ -94,6 +94,7 @@ final class ImportResult {
     required this.diagnostics,
     required this.locales,
     required this.writes,
+    this.unfinished = const [],
   });
 
   /// Everything reported along the way.
@@ -104,6 +105,13 @@ final class ImportResult {
 
   /// The files to write. Empty when nothing would change.
   final List<PendingWrite> writes;
+
+  /// Translations left alone because the file calls them unfinished, in file
+  /// order.
+  ///
+  /// Only those that would have changed something: a guess the project already
+  /// has is not news.
+  final List<InterchangeEntry> unfinished;
 
   /// Whether any error was reported.
   bool get hasErrors => diagnostics.any((d) => d.severity == Severity.error);
@@ -125,7 +133,11 @@ abstract final class TranslationImporter {
     required InterchangeBundle bundle,
     required DiagnosticCollector diagnostics,
   }) {
-    final baseKeys = {for (final entry in catalog.entries) entry.key};
+    final baseTexts = {
+      for (final entry in catalog.entries) entry.key: entry.baseText,
+    };
+    final seen = <(String, String)>{};
+    final unfinished = <InterchangeEntry>[];
     final reportedKeys = <String>{};
     final reportedLocales = <String>{};
 
@@ -154,7 +166,7 @@ abstract final class TranslationImporter {
       // locale is the generated API, so nothing could ever call it. Reported
       // once per key rather than once per locale, because one deleted key
       // would otherwise fill the report with a line per language.
-      if (!baseKeys.contains(entry.key)) {
+      if (!baseTexts.containsKey(entry.key)) {
         if (reportedKeys.add(entry.key)) {
           diagnostics.add(
             Diagnostic.warning(
@@ -195,9 +207,52 @@ abstract final class TranslationImporter {
         continue;
       }
 
+      // Two answers for one message, from a row pasted twice or from two files
+      // of one locale. Both cannot be written, and the first is what a
+      // duplicate key means everywhere else.
+      if (!seen.add((entry.localeTag, entry.key))) {
+        diagnostics.add(
+          Diagnostic.warning(
+            code: 'duplicate_interchange_key',
+            message:
+                'Ignoring a second "${entry.localeTag}" translation of '
+                '"${entry.key}".',
+            span: entry.span,
+            translationKey: entry.key,
+          ),
+        );
+        continue;
+      }
+
       final existing = locale.messages[entry.key];
+      final isUnchanged = existing != null && existing.raw == entry.text;
+      if (entry.unfinished != null && !isUnchanged) {
+        unfinished.add(entry);
+        continue;
+      }
+
+      // Said about a translation that is taken all the same: it is newer than
+      // what the project has, and only a person can tell whether the change to
+      // the base text matters to it.
+      final sourceText = entry.sourceText;
+      if (sourceText != null && sourceText != baseTexts[entry.key]) {
+        diagnostics.add(
+          Diagnostic.warning(
+            code: 'stale_translation',
+            message:
+                'The "${catalog.base.tag}" text of "${entry.key}" is not the '
+                'one its "${entry.localeTag}" translation was made from.',
+            span: entry.span,
+            translationKey: entry.key,
+            details:
+                'Translated from: $sourceText\n'
+                'Now:             ${baseTexts[entry.key]}',
+          ),
+        );
+      }
+
       if (existing != null) {
-        if (existing.raw == entry.text) {
+        if (isUnchanged) {
           unchangedByLocale[entry.localeTag] =
               (unchangedByLocale[entry.localeTag] ?? 0) + 1;
           continue;
@@ -294,6 +349,7 @@ abstract final class TranslationImporter {
       diagnostics: diagnostics.diagnostics,
       locales: locales,
       writes: writes,
+      unfinished: unfinished,
     );
   }
 

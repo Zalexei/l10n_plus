@@ -79,7 +79,7 @@ void main() {
             );
             expect(
               compared,
-              _messageCount(project.catalog),
+              _messageCount(project.catalog, format),
               reason:
                   'the round trip must have looked at every message, or '
                   '"nothing changed" means nothing',
@@ -102,7 +102,7 @@ void main() {
             format: format,
           );
           final bundle = _read(exported, format, DiagnosticCollector());
-          for (final locale in catalog.locales) {
+          for (final locale in _localesIn(catalog, format)) {
             for (final entry in catalog.entries) {
               final message = locale.messages[entry.key];
               final returned = bundle.entries.where(
@@ -206,6 +206,10 @@ InterchangeBundle _read(
   InterchangeFormat format,
   DiagnosticCollector diagnostics,
 ) {
+  final files = [
+    for (final file in exported.files)
+      (uri: Uri.parse('memory:/${file.name}'), content: file.contents),
+  ];
   switch (format) {
     case InterchangeFormat.csv:
       final file = exported.files.single;
@@ -215,23 +219,37 @@ InterchangeBundle _read(
         diagnostics: diagnostics,
       )!;
     case InterchangeFormat.arb:
-      return InterchangeBundle.readArb(
-        files: [
-          for (final file in exported.files)
-            (uri: Uri.parse('memory:/${file.name}'), content: file.contents),
-        ],
+      return InterchangeBundle.readArb(files: files, diagnostics: diagnostics)!;
+    case InterchangeFormat.po:
+      return InterchangeBundle.readPo(files: files, diagnostics: diagnostics)!;
+    case InterchangeFormat.xliff:
+      return InterchangeBundle.readXliff(
+        files: files,
         diagnostics: diagnostics,
       )!;
   }
 }
 
+/// The locales [format] writes: a bilingual file is of a translation, so the
+/// base locale has none.
+List<LocaleCatalog> _localesIn(
+  TranslationCatalog catalog,
+  InterchangeFormat format,
+) => switch (format) {
+  InterchangeFormat.csv || InterchangeFormat.arb => catalog.locales,
+  InterchangeFormat.po || InterchangeFormat.xliff => catalog.targets,
+};
+
 /// Every message of every locale, which is what a round trip must account for.
-int _messageCount(TranslationCatalog catalog) => catalog.locales.fold(
-  0,
-  (total, locale) =>
-      total +
-      catalog.entries.where((e) => locale.messages.containsKey(e.key)).length,
-);
+int _messageCount(TranslationCatalog catalog, InterchangeFormat format) =>
+    _localesIn(catalog, format).fold(
+      0,
+      (total, locale) =>
+          total +
+          catalog.entries
+              .where((e) => locale.messages.containsKey(e.key))
+              .length,
+    );
 
 String _describe(ImportResult result) => [
   for (final locale in result.locales)

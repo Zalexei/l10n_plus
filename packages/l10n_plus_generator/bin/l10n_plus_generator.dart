@@ -43,7 +43,8 @@ Future<void> main(List<String> arguments) async {
     ..addOption(
       'out',
       help:
-          'Where "export" writes: a file for csv, a directory for arb. '
+          'Where "export" writes: a file for csv, a directory for the other '
+          'formats, which are one file per locale. '
           'Defaults to ./${TranslationExporter.defaultCsvFileName} and '
           './$_defaultExportDirectory/. For "stats", the csv file to write '
           'the whole table to.',
@@ -57,8 +58,8 @@ Future<void> main(List<String> arguments) async {
     ..addOption(
       'from',
       help:
-          'What "import" reads: the csv file, or the arb bundle or directory '
-          'of bundles, that came back from the translators. What '
+          'What "import" reads: the csv, arb, po or xlf file that came back '
+          'from the translators, or a directory of arb, po or xlf files. What '
           '"check-overrides" reads: one json override bundle, or a directory '
           'of them.',
       valueHelp: 'dir|file',
@@ -749,7 +750,8 @@ String? _stamp({
   return content.replaceRange(at, at, insertion);
 }
 
-/// Directory `export --format=arb` writes into when `--out` says nothing.
+/// Directory `export` writes the formats with one file per locale into when
+/// `--out` says nothing.
 const String _defaultExportDirectory = 'l10n_plus_export';
 
 /// Writes every message out for whoever translates it.
@@ -777,8 +779,20 @@ int _export({
   if (catalog == null || diagnostics.hasErrors) return _exitCodeDiagnostics;
 
   final result = TranslationExporter.export(catalog: catalog, format: format);
+  if (result.files.isEmpty) {
+    _report([
+      Diagnostic.error(
+        code: 'nothing_to_export',
+        message:
+            'The project has only its base locale "${catalog.base.tag}", and '
+            'a ${format.name} file is a translation into another one.',
+        details: 'Add a file for the new locale first, even with a single key.',
+      ),
+    ], highlight: highlight);
+    return _exitCodeDiagnostics;
+  }
 
-  // csv is one file and arb is one per locale, so `--out` means a file in the
+  // csv is one file and the others are one per locale, so `--out` means a file in the
   // first case and a directory in the second. A path that is plainly the other
   // kind is refused rather than reinterpreted.
   final String directory;
@@ -795,8 +809,8 @@ int _export({
     final target = out ?? _defaultExportDirectory;
     if (File(target).existsSync()) {
       stderr.writeln(
-        '"--out=$target" is a file, and "--format=arb" writes one bundle per '
-        'locale.',
+        '"--out=$target" is a file, and "--format=${format.name}" writes one '
+        'file per locale.',
       );
       stderr.writeln('Name a directory instead.');
       return _exitCodeUsage;
@@ -818,6 +832,17 @@ int _export({
     '${result.coverage.length} locale(s).',
   );
 
+  if (result.omitted.isNotEmpty) {
+    stdout.writeln('');
+    stdout.writeln(
+      'Left out, because ${format.name} cannot hold a control character they '
+      'contain:',
+    );
+    for (final message in result.omitted) {
+      stdout.writeln('  ${message.localeTag}  ${message.key}');
+    }
+  }
+
   final behind = result.coverage
       .where((locale) => locale.untranslated > 0)
       .toList(growable: false);
@@ -838,6 +863,10 @@ int _export({
   }
   return 0;
 }
+
+/// The interchange format [file] is in, going by its extension.
+InterchangeFormat? _formatOf(File file) =>
+    InterchangeFormat.ofExtension(p.extension(file.path).replaceFirst('.', ''));
 
 /// Puts what the translators sent back into the project's own files.
 ///
@@ -882,13 +911,29 @@ int _import({
     return _exitCodeDiagnostics;
   }
 
-  // A directory can only be ARB bundles, and a `.arb` file says so itself;
-  // anything else is read as CSV, which is what a spreadsheet produces.
-  final resolved =
-      format ??
-      (isDirectory || p.extension(from).toLowerCase() == '.arb'
-          ? InterchangeFormat.arb
-          : InterchangeFormat.csv);
+  // An extension says what a file is, and a directory is whatever is in it.
+  // Anything else is read as CSV, which is what a spreadsheet produces.
+  final inside = isDirectory
+      ? (Directory(from).listSync().whereType<File>().toList(growable: false)
+          ..sort((a, b) => a.path.compareTo(b.path)))
+      : [File(from)];
+  final InterchangeFormat resolved;
+  if (format != null) {
+    resolved = format;
+  } else if (isDirectory) {
+    final present = {for (final file in inside) ?_formatOf(file)}
+      ..remove(InterchangeFormat.csv);
+    if (present.length > 1) {
+      stderr.writeln(
+        '"$from" holds ${present.map((format) => format.name).join(' and ')} '
+        'files. Pass --format to say which to import.',
+      );
+      return _exitCodeUsage;
+    }
+    resolved = present.firstOrNull ?? InterchangeFormat.arb;
+  } else {
+    resolved = _formatOf(inside.single) ?? InterchangeFormat.csv;
+  }
 
   final catalog = TranslationCatalog.load(
     config: config,
@@ -898,54 +943,71 @@ int _import({
   flush();
   if (catalog == null || diagnostics.hasErrors) return _exitCodeDiagnostics;
 
-  final InterchangeBundle? bundle;
-  if (resolved == InterchangeFormat.csv) {
-    if (isDirectory) {
+  if (resolved == InterchangeFormat.csv && isDirectory) {
+    _report([
+      Diagnostic.error(
+        code: 'invalid_interchange',
+        message: '"$from" is a directory, and csv is one file.',
+        details:
+            'Name the .csv file, or pass the --format of the files in the '
+            'directory.',
+      ),
+    ], highlight: highlight);
+    return _exitCodeDiagnostics;
+  }
+
+  final files = <({Uri uri, String content})>[];
+  for (final file in inside) {
+    if (isDirectory && _formatOf(file) != resolved) continue;
+    try {
+      files.add((uri: file.uri, content: file.readAsStringSync()));
+    } on FileSystemException {
       _report([
         Diagnostic.error(
           code: 'invalid_interchange',
-          message: '"$from" is a directory, and csv is one file.',
-          details:
-              'Name the .csv file, or pass --format=arb for a directory of '
-              'bundles.',
+          message: 'Could not read "${file.path}" as UTF-8 text.',
+          details: 'Save it in UTF-8 and import again.',
         ),
       ], highlight: highlight);
       return _exitCodeDiagnostics;
     }
-    final file = File(from);
-    bundle = InterchangeBundle.readCsv(
-      content: file.readAsStringSync(),
-      uri: file.uri,
-      diagnostics: diagnostics,
-    );
-  } else {
-    final files = <({Uri uri, String content})>[];
-    if (isDirectory) {
-      final found =
-          Directory(from)
-              .listSync()
-              .whereType<File>()
-              .where((file) => p.extension(file.path).toLowerCase() == '.arb')
-              .toList(growable: false)
-            ..sort((a, b) => a.path.compareTo(b.path));
-      for (final file in found) {
-        files.add((uri: file.uri, content: file.readAsStringSync()));
-      }
-      if (files.isEmpty) {
-        _report([
-          Diagnostic.error(
-            code: 'invalid_interchange',
-            message: 'No .arb file in "$from".',
-          ),
-        ], highlight: highlight);
-        return _exitCodeDiagnostics;
-      }
-    } else {
-      final file = File(from);
-      files.add((uri: file.uri, content: file.readAsStringSync()));
-    }
-    bundle = InterchangeBundle.readArb(files: files, diagnostics: diagnostics);
   }
+  if (files.isEmpty) {
+    final extensions = format == null
+        ? '.arb, .po or .xlf'
+        : resolved.extensions.map((extension) => '.$extension').join(' or ');
+    _report([
+      Diagnostic.error(
+        code: 'invalid_interchange',
+        message: 'No $extensions file in "$from".',
+      ),
+    ], highlight: highlight);
+    return _exitCodeDiagnostics;
+  }
+
+  final knownLocales = {for (final locale in catalog.locales) locale.tag};
+  final bundle = switch (resolved) {
+    InterchangeFormat.csv => InterchangeBundle.readCsv(
+      content: files.single.content,
+      uri: files.single.uri,
+      diagnostics: diagnostics,
+    ),
+    InterchangeFormat.arb => InterchangeBundle.readArb(
+      files: files,
+      diagnostics: diagnostics,
+    ),
+    InterchangeFormat.po => InterchangeBundle.readPo(
+      files: files,
+      diagnostics: diagnostics,
+      knownLocales: knownLocales,
+    ),
+    InterchangeFormat.xliff => InterchangeBundle.readXliff(
+      files: files,
+      diagnostics: diagnostics,
+      knownLocales: knownLocales,
+      baseLocale: catalog.base.locale,
+    ),
+  };
 
   flush();
   if (bundle == null || diagnostics.hasErrors) return _exitCodeDiagnostics;
@@ -978,8 +1040,25 @@ int _import({
     stdout.writeln('');
   }
 
+  if (result.unfinished.isNotEmpty) {
+    stdout.writeln(
+      'Not imported, because the file says they are unfinished: '
+      '${result.unfinished.length}',
+    );
+    for (final entry in result.unfinished) {
+      stdout.writeln(
+        '  ${entry.localeTag}  ${entry.key}  (${entry.unfinished})',
+      );
+    }
+    stdout.writeln('');
+  }
+
   if (result.isEmpty) {
-    stdout.writeln('Nothing to import: every message already matches.');
+    stdout.writeln(
+      result.unfinished.isEmpty
+          ? 'Nothing to import: every message already matches.'
+          : 'Nothing to import: every finished message already matches.',
+    );
     return 0;
   }
 

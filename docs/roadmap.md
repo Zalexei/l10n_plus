@@ -624,14 +624,39 @@ Diagnostics went from 72 codes to **81**: `rich_tag_mismatch`,
   The prediction that it would mean invisible characters in every golden was
   wrong in one respect: the option is off by default, so no existing golden
   carries them.
-* **No PO/XLIFF and no vendor API.** ARB and CSV travel; Crowdin and Lokalise
-  still mean a person in between.
+* ~~**No PO/XLIFF**~~ (**done in Milestone 44**) **and no vendor API.** Crowdin
+  and Lokalise still mean a person in between.
 * **The runtime tier is untouched**: no over-the-air overrides, ~~no lazy
   per-locale loading~~ (**done in Milestone 34**), ~~no linked translations~~
   (**done in Milestone 33**), ~~no dynamic key access~~ (**done in Milestone
   35** — all four of them, in the end). Those four all rewrite the emitter and the model, which is
   why they were not attempted alongside rich text, and the first of them is the
   item below worth more than everything in this milestone.
+
+## Milestone 44 — PO and XLIFF (done)
+
+* **`export --format=po` and `--format=xliff`** write one file per translated
+  locale, with the base text, the description and the placeholders beside each
+  translation. `import` takes them back, by extension.
+* **Unfinished translations stay out** (`fuzzy`, `new`, `needs-…`) and are
+  listed. **A translation of an older base text is named** and still taken.
+* **XLIFF 1.2 and not 2.0**: Lokalise takes only 1.2 for web and mobile projects
+  and Crowdin documents only 1.2. **ICU plurals stay whole**, because gettext's
+  forms cannot hold `=0` or `select`.
+* Checked against an application with 230 messages and three locales: both
+  formats come back with no byte of its files changed; `msgfmt --check` and the
+  official XLIFF 1.2 schema accept the files; and files edited and saved by
+  `polib` and the Translate Toolkit import as the edit and nothing else.
+* **A bug in `import` came out of it.** A CSV with one key in two rows ended in
+  an unhandled exception. The first row now wins, with a warning.
+
+### What this does not do
+
+* **No service has been tried.** The files follow what Crowdin, Lokalise and
+  Weblate document; none of them has been given one.
+* **No XLIFF 2.0, and no splitting of plurals** for a service that wants
+  `msgid_plural`.
+* **No vendor API.** A person still carries the file.
 
 ## Milestone 43 — length and use of every message (done)
 
@@ -698,7 +723,7 @@ The cold start of Milestone 18 was three files. A newcomer wrote
 ## Milestone 41 — published (done)
 
 * `l10n_plus`, `l10n_plus_flutter`, `l10n_plus_generator` and
-  `l10n_plus_builder` 0.1.0 on pub.dev, tag `v0.1.0`, 2026-11-10. Each package
+  `l10n_plus_builder` 0.1.0 on pub.dev, tag `v0.1.0`, 2026-11-06. Each package
   has its own README, CHANGELOG and `example/example.md` for the Example tab,
   and `repository:`, `issue_tracker:` and topics in its pubspec.
 * 2026-11-28: `l10n_plus_flutter` 0.1.2, `l10n_plus_generator` 0.1.1 and
@@ -707,7 +732,7 @@ The cold start of Milestone 18 was three files. A newcomer wrote
   which sources to add instead of writing nothing.
 * 2026-12-21: `l10n_plus_generator` 0.2.0 and `l10n_plus_builder` 0.1.2, which
   is Milestone 42.
-* `l10n_plus_generator` 0.2.1, which is Milestone 43 with the two `unused`
+* 2026-12-22: `l10n_plus_generator` 0.2.1, which is Milestone 43 with the two `unused`
   fixes.
 
 ## Milestone 40 — the element type of a record collection (done)
@@ -1486,7 +1511,7 @@ generated one.
     both ways, which is the format every TMS accepts. What is left is the
     vendor side — a Crowdin, Lokalise or POEditor API instead of a person
     carrying the file.
-8. **PO / XLIFF** interchange formats. Untouched.
+8. ~~**PO / XLIFF** interchange formats.~~ **Done in Milestone 44.**
     A third half, not in the original list: **extracting strings from code**,
     a literal in a widget turned into a key, which `intl_utils` and the IDE
     plugins of the TMS vendors do. Untouched as well.

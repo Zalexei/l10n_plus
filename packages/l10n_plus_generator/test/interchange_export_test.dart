@@ -215,7 +215,7 @@ void main() {
           '--out=taken.txt',
         ]);
         expect(result.exitCode, 64);
-        expect('${result.stderr}', contains('one bundle per locale'));
+        expect('${result.stderr}', contains('one file per locale'));
       },
       timeout: const Timeout(Duration(minutes: 2)),
     );
@@ -224,9 +224,9 @@ void main() {
       'an unknown format is refused before anything is read',
       () {
         final project = copyFixture('json');
-        final result = runCli(project.root, ['export', '--format=xliff']);
+        final result = runCli(project.root, ['export', '--format=tmx']);
         expect(result.exitCode, 64);
-        expect('${result.stderr}', contains('Unknown format "xliff"'));
+        expect('${result.stderr}', contains('Unknown format "tmx"'));
       },
       timeout: const Timeout(Duration(minutes: 2)),
     );

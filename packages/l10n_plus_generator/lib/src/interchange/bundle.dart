@@ -5,6 +5,8 @@ import '../diagnostic.dart';
 import '../source/arb_source_parser.dart';
 import 'catalog.dart';
 import 'csv.dart';
+import 'po.dart';
+import 'xliff.dart';
 
 /// A format translations travel in, between this project and everything else.
 enum InterchangeFormat {
@@ -17,7 +19,35 @@ enum InterchangeFormat {
   ///
   /// What a translation management system ingests, and what `gen_l10n` and
   /// most vendors already speak.
-  arb;
+  arb,
+
+  /// One gettext PO file per translated locale.
+  ///
+  /// What translators' desktop editors open. Bilingual: each entry carries the
+  /// base text next to its translation.
+  po,
+
+  /// One XLIFF 1.2 file per translated locale.
+  ///
+  /// What translation agencies exchange, and bilingual as well.
+  xliff;
+
+  /// Extensions a file of this format has, the one `export` writes first.
+  List<String> get extensions => switch (this) {
+    csv => const ['csv'],
+    arb => const ['arb'],
+    po => const ['po'],
+    xliff => const ['xlf', 'xliff'],
+  };
+
+  /// The format a file ending in `.extension` is in, or `null`.
+  static InterchangeFormat? ofExtension(String extension) {
+    final lower = extension.toLowerCase();
+    for (final format in values) {
+      if (format.extensions.contains(lower)) return format;
+    }
+    return null;
+  }
 
   /// The format named by `--format=<name>`, or `null`.
   static InterchangeFormat? byName(String name) {
@@ -39,6 +69,8 @@ final class InterchangeEntry {
     required this.key,
     required this.text,
     this.span,
+    this.sourceText,
+    this.unfinished,
   });
 
   /// The locale this text is for, as a file tag.
@@ -52,6 +84,16 @@ final class InterchangeEntry {
 
   /// Where the text was, for a diagnostic about it.
   final SourceSpan? span;
+
+  /// The base locale's text this was translated from, when the format says.
+  ///
+  /// PO and XLIFF carry it. It is what tells a translation of the current
+  /// text from a translation of last month's.
+  final String? sourceText;
+
+  /// Why the file calls this translation unfinished, or `null` when it is
+  /// ready: `fuzzy` in PO, a state such as `needs-translation` in XLIFF.
+  final String? unfinished;
 }
 
 /// What came back from a translator, in whatever format they sent it.
@@ -260,9 +302,279 @@ final class InterchangeBundle {
     );
   }
 
+  /// Reads one or more PO files.
+  ///
+  /// `msgctxt` is the key and `msgid` the base text, which is what `export`
+  /// writes. An entry without `msgctxt` is read as a monolingual file has it,
+  /// with the key in `msgid`.
+  ///
+  /// [knownLocales] are the project's own locales, as file tags: a service
+  /// that calls the language of `ru.po` `ru_RU` still means the project's
+  /// `ru`.
+  static InterchangeBundle? readPo({
+    required List<({Uri uri, String content})> files,
+    required DiagnosticCollector diagnostics,
+    Set<String> knownLocales = const {},
+  }) {
+    final builder = _BundleBuilder(diagnostics, knownLocales);
+    for (final file in files) {
+      final source = SourceFile.fromString(file.content, url: file.uri);
+      final List<PoEntry> entries;
+      try {
+        entries = Po.decode(file.content);
+      } on PoException catch (error) {
+        builder.unreadable('PO file', error.message, source, error.offset);
+        continue;
+      }
+
+      String? language;
+      for (final entry in entries) {
+        if (entry.isHeader) language ??= entry.headerField('Language');
+      }
+      final tag = builder.localeOf(
+        file.uri,
+        declared: language,
+        howToDeclare: 'a "Language:" header',
+      );
+      if (tag == null) continue;
+
+      for (final entry in entries) {
+        if (entry.isHeader) continue;
+        final key = entry.context ?? entry.id;
+        final keySpan = source.span(entry.idStart, entry.idEnd);
+        if (entry.isPlural) {
+          builder.unsupported(
+            key,
+            keySpan,
+            'it has gettext plural forms',
+            'A plural is one ICU message here, such as '
+                '"{count, plural, one{# day} other{# days}}", and "export" '
+                'writes it as one msgstr. Turn off splitting plurals where '
+                'the file came from.',
+          );
+          continue;
+        }
+        builder.add(
+          InterchangeEntry(
+            localeTag: tag,
+            key: key,
+            text: entry.text,
+            span: source.span(entry.textStart, entry.textEnd),
+            sourceText: entry.context == null ? null : entry.id,
+            unfinished: entry.isFuzzy ? 'fuzzy' : null,
+          ),
+          keySpan,
+        );
+      }
+    }
+    return builder.build('PO');
+  }
+
+  /// Reads one or more XLIFF 1.2 files.
+  ///
+  /// The key is `resname`, or `id` where there is none. [knownLocales] is as
+  /// in [readPo]; [baseLocale] is the project's, and a file translated from
+  /// another language says nothing about whether the base text has changed.
+  static InterchangeBundle? readXliff({
+    required List<({Uri uri, String content})> files,
+    required DiagnosticCollector diagnostics,
+    Set<String> knownLocales = const {},
+    L10nLocale? baseLocale,
+  }) {
+    final builder = _BundleBuilder(diagnostics, knownLocales);
+    for (final file in files) {
+      // A reader of XML turns CRLF into LF, and the parser leaves that to us.
+      final content = file.content.replaceAll('\r\n', '\n');
+      final source = SourceFile.fromString(content, url: file.uri);
+      final List<XliffUnit> units;
+      try {
+        units = Xliff.decode(content);
+      } on XliffException catch (error) {
+        builder.unreadable(
+          'XLIFF file',
+          error.message,
+          source,
+          error.offset,
+          details: error.details,
+        );
+        continue;
+      }
+
+      final tags = <String?, String?>{};
+      for (final unit in units) {
+        final tag = tags.putIfAbsent(
+          unit.targetLanguage,
+          () => builder.localeOf(
+            file.uri,
+            declared: unit.targetLanguage,
+            howToDeclare: 'a "target-language"',
+          ),
+        );
+        if (tag == null) continue;
+        final span = source.span(unit.start, unit.end);
+        final markup = unit.lostMarkup;
+        if (markup != null) {
+          builder.unsupported(
+            unit.id,
+            span,
+            'its target has a <$markup> element in place of text',
+            'What the element stood for is not in the file, so the message '
+                'cannot be put back together. "export" writes placeholders as '
+                'plain text; keep them that way.',
+          );
+          continue;
+        }
+        final from = L10nLocale.tryParse(unit.sourceLanguage ?? '');
+        final sameSource =
+            baseLocale == null ||
+            from == null ||
+            from.language == baseLocale.language;
+        builder.add(
+          InterchangeEntry(
+            localeTag: tag,
+            key: unit.id,
+            text: unit.target ?? '',
+            span: span,
+            sourceText: sameSource ? unit.source : null,
+            unfinished: _unfinishedStates.contains(unit.state)
+                ? unit.state
+                : null,
+          ),
+          span,
+        );
+      }
+    }
+    return builder.build('XLIFF');
+  }
+
+  /// States XLIFF 1.2 defines for a target somebody still has to look at.
+  static const Set<String> _unfinishedStates = {
+    'new',
+    'needs-translation',
+    'needs-adaptation',
+    'needs-l10n',
+    'needs-review-translation',
+    'needs-review-adaptation',
+    'needs-review-l10n',
+  };
+
   /// Name of the CSV column holding the key.
   static const String keyColumn = 'key';
 
   /// Name of the CSV column holding the description.
   static const String descriptionColumn = 'description';
+}
+
+/// What reading PO and reading XLIFF have in common.
+final class _BundleBuilder {
+  _BundleBuilder(this.diagnostics, this.knownLocales);
+
+  final DiagnosticCollector diagnostics;
+  final Set<String> knownLocales;
+
+  final List<InterchangeEntry> _entries = [];
+  final Map<String, SourceSpan> _keySpans = {};
+  final List<String> _localeTags = [];
+
+  /// Whether anything at all was understood, translated or not.
+  bool _sawMessage = false;
+  bool _failed = false;
+
+  void unreadable(
+    String what,
+    String message,
+    SourceFile file,
+    int offset, {
+    String? details,
+  }) {
+    _failed = true;
+    final at = offset.clamp(0, file.length);
+    diagnostics.add(
+      Diagnostic.error(
+        code: 'invalid_interchange',
+        message: 'Could not read the $what: $message.',
+        span: file.span(at, at),
+        details: details,
+      ),
+    );
+  }
+
+  /// The project's name for the locale of the file at [uri].
+  ///
+  /// The file's own statement wins, unless only its name is a locale the
+  /// project has.
+  String? localeOf(
+    Uri uri, {
+    required String? declared,
+    required String howToDeclare,
+  }) {
+    final name = uri.pathSegments.isEmpty ? '' : uri.pathSegments.last;
+    final dot = name.lastIndexOf('.');
+    final stated = L10nLocale.tryParse(declared ?? '')?.toFileTag();
+    final named = L10nLocale.tryParse(
+      dot < 0 ? name : name.substring(0, dot),
+    )?.toFileTag();
+
+    final String? tag;
+    if (stated != null && knownLocales.contains(stated)) {
+      tag = stated;
+    } else if (named != null && knownLocales.contains(named)) {
+      tag = named;
+    } else {
+      tag = stated ?? named;
+    }
+    if (tag == null) {
+      _failed = true;
+      diagnostics.add(
+        Diagnostic.error(
+          code: 'invalid_interchange',
+          message: 'Cannot tell which locale "$name" is in.',
+          details:
+              'Give the file $howToDeclare, or name it after the locale, as '
+              '"export" does.',
+        ),
+      );
+      return null;
+    }
+    if (!_localeTags.contains(tag)) _localeTags.add(tag);
+    return tag;
+  }
+
+  void unsupported(String key, SourceSpan span, String reason, String details) {
+    _sawMessage = true;
+    diagnostics.add(
+      Diagnostic.warning(
+        code: 'unsupported_interchange_entry',
+        message: 'Ignoring "$key": $reason.',
+        span: span,
+        translationKey: key,
+        details: details,
+      ),
+    );
+  }
+
+  void add(InterchangeEntry entry, SourceSpan keySpan) {
+    _sawMessage = true;
+    _keySpans.putIfAbsent(entry.key, () => keySpan);
+    // Empty is "not translated yet", as in every other format.
+    if (entry.text.isNotEmpty) _entries.add(entry);
+  }
+
+  InterchangeBundle? build(String formatName) {
+    if (_failed) return null;
+    if (!_sawMessage) {
+      diagnostics.add(
+        Diagnostic.error(
+          code: 'invalid_interchange',
+          message: 'No $formatName file held any message.',
+        ),
+      );
+      return null;
+    }
+    return InterchangeBundle(
+      localeTags: _localeTags,
+      entries: _entries,
+      keySpans: _keySpans,
+    );
+  }
 }
