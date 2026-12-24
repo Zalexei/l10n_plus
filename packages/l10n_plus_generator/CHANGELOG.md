@@ -16,8 +16,10 @@
 * `import` no longer crashes when a file has two translations of one message.
   The first is taken, or the finished one when the other is a draft, with a
   `duplicate_interchange_key` warning.
-* `import` and `export` report a file that is not UTF-8 (`unreadable_file`)
-  instead of crashing, the project's own translation files included.
+* A translation file, `l10n_plus.yaml` or override bundle that is not UTF-8 is
+  an `unreadable_file` error naming the file, in every command, instead of a
+  crash. So is a file given to `import`. A Dart source or `pubspec.yaml` with
+  a comment in another encoding is read anyway.
 * `import` says how many translations already match, and suggests `--format`
   for a file whose extension does not say what it is.
 * `InterchangeFormat` has two more values, so an exhaustive `switch` over it

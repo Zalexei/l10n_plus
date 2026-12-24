@@ -10,6 +10,7 @@ import 'diagnostic.dart';
 import 'pipeline.dart';
 import 'source/file_pattern.dart';
 import 'source/source_parser.dart';
+import 'text_files.dart';
 
 /// Where translations usually live, in the order they are looked for.
 ///
@@ -88,14 +89,28 @@ InferredConfig? inferConfig(
   final layout = _layoutOf(p.join(projectRoot, directory))!;
   final counts = <String, int>{};
   final localesByTag = <String, L10nLocale>{};
+  var allRead = true;
   for (final source in layout.sources) {
-    final count = _messagesIn(source);
+    final (L10nLocale, int)? count;
+    try {
+      count = _messagesIn(source);
+    } on FileSystemException catch (error) {
+      allRead = false;
+      diagnostics.add(
+        unreadableFile(p.relative(source.file.path, from: projectRoot), error),
+      );
+      continue;
+    }
     if (count == null) continue;
     final (locale, messages) = count;
     final tag = locale.toFileTag();
     localesByTag[tag] = locale;
     counts[tag] = (counts[tag] ?? 0) + messages;
   }
+
+  // The base locale is the one with the most messages, and a file that cannot
+  // be read may be the one that has them.
+  if (!allRead) return null;
 
   String yamlExample(String base) => [
     'input_directory: $directory',
@@ -551,14 +566,8 @@ const Set<String> _twoLetterLanguages = {
 /// position, and that is a better place than a guess here.
 (L10nLocale, int)? _messagesIn(_Source source) {
   final ignored = DiagnosticCollector();
-  final String content;
-  try {
-    content = source.file.readAsStringSync();
-  } on FileSystemException {
-    return null;
-  }
   final document = source.parser.parse(
-    content: content,
+    content: source.file.readAsStringSync(),
     uri: source.file.uri,
     localeHint: source.hint,
     diagnostics: ignored,

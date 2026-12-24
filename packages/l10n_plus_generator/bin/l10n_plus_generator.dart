@@ -4,9 +4,8 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:l10n_plus/l10n_plus.dart';
 import 'package:l10n_plus_generator/l10n_plus_generator.dart';
-import 'package:l10n_plus_generator/src/interchange/catalog.dart'
-    show unreadableFile;
 import 'package:l10n_plus_generator/src/nearest_key.dart';
+import 'package:l10n_plus_generator/src/text_files.dart';
 import 'package:path/path.dart' as p;
 
 /// Exit code returned when translations contain errors.
@@ -249,8 +248,15 @@ _RunOutcome _runCommand({
   final diagnostics = DiagnosticCollector();
   final L10nPlusConfig? config;
   if (configFile.existsSync()) {
+    final String yaml;
+    try {
+      yaml = configFile.readAsStringSync();
+    } on FileSystemException catch (error) {
+      _report([unreadableFile(configPath, error)], highlight: highlight);
+      return const _RunOutcome(_exitCodeDiagnostics);
+    }
     config = L10nPlusConfig.parse(
-      configFile.readAsStringSync(),
+      yaml,
       uri: configFile.uri,
       diagnostics: diagnostics,
     );
@@ -582,7 +588,13 @@ int _checkOverrides({
   final diagnostics = DiagnosticCollector();
   final read = <({File file, String content, OverrideBundle bundle})>[];
   for (final file in files) {
-    final content = file.readAsStringSync();
+    final String content;
+    try {
+      content = file.readAsStringSync();
+    } on FileSystemException catch (error) {
+      diagnostics.add(unreadableFile(file.path, error));
+      continue;
+    }
     final bundle = OverrideBundle.read(
       content: content,
       uri: file.uri,
@@ -1383,7 +1395,7 @@ int _init({
     );
     return _exitCodeUsage;
   }
-  final pubspec = pubspecFile.readAsStringSync();
+  final pubspec = readLeniently(pubspecFile);
   final flutter = dependsOnFlutter(pubspec);
   final runtime = flutter ? 'l10n_plus_flutter' : 'l10n_plus';
 

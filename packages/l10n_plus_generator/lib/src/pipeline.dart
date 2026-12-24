@@ -28,6 +28,7 @@ import 'source/file_pattern.dart';
 import 'stats/message_length.dart';
 import 'stats/translation_stats.dart';
 import 'stats/usage_locator.dart';
+import 'text_files.dart';
 import 'validation/unused_key_scanner.dart';
 import 'source/source_parser.dart';
 import 'source/yaml_source_parser.dart';
@@ -226,7 +227,7 @@ final class L10nPlusGenerator {
     final pubspec = File(resolveProjectPath(projectRoot, 'pubspec.yaml'));
     return generate(
       inputs,
-      pubspec: pubspec.existsSync() ? pubspec.readAsStringSync() : null,
+      pubspec: pubspec.existsSync() ? readLeniently(pubspec) : null,
       diagnostics: diagnostics,
     );
   }
@@ -489,7 +490,7 @@ final class L10nPlusGenerator {
           if (name == 'build' || name.startsWith('.')) continue;
           visit(entity, {...visiting, real});
         } else if (entity is File && p.extension(entity.path) == '.dart') {
-          final content = entity.readAsStringSync();
+          final content = readLeniently(entity);
           // Near the top rather than at it: a project may put its own license
           // line above.
           final top = content.substring(0, min(content.length, 2000));
@@ -897,7 +898,7 @@ final class L10nPlusGenerator {
     for (final file in files) {
       final target = File(resolveProjectPath(projectRoot, file.path));
       target.parent.createSync(recursive: true);
-      if (target.existsSync() && target.readAsStringSync() == file.contents) {
+      if (target.existsSync() && readLeniently(target) == file.contents) {
         continue;
       }
       target.writeAsStringSync(file.contents);
@@ -956,14 +957,27 @@ final class L10nPlusGenerator {
       return null;
     }
 
-    return [
-      for (final file in files)
-        TranslationInput(
-          path: file.path,
-          uri: file.uri,
-          content: file.readAsStringSync(),
-        ),
-    ];
+    // Every unreadable file is reported, not only the first, and nothing is
+    // generated from the rest: a locale would be missing for no visible reason.
+    final inputs = <TranslationInput>[];
+    var allRead = true;
+    for (final file in files) {
+      try {
+        inputs.add(
+          TranslationInput(
+            path: file.path,
+            uri: file.uri,
+            content: file.readAsStringSync(),
+          ),
+        );
+      } on FileSystemException catch (error) {
+        allRead = false;
+        diagnostics.add(
+          unreadableFile(p.relative(file.path, from: projectRoot), error),
+        );
+      }
+    }
+    return allRead ? inputs : null;
   }
 
   /// Parses already loaded [inputs] into one document per locale.

@@ -23,9 +23,12 @@ flutter:
 /// `build` APIs that no longer exist, and this fake tests exactly the contract
 /// the adapter relies on.
 final class _FakeBuildStep implements BuildStep {
-  _FakeBuildStep(this.assets);
+  _FakeBuildStep(this.assets, {this.bytes = const {}});
 
   final Map<String, String> assets;
+
+  /// Assets given byte by byte, for those that are not UTF-8.
+  final Map<String, List<int>> bytes;
   final Map<String, String> written = {};
   final List<AssetId> read = [];
 
@@ -33,20 +36,29 @@ final class _FakeBuildStep implements BuildStep {
   AssetId get inputId => AssetId('demo', r'lib/$lib$');
 
   @override
-  Future<bool> canRead(AssetId id) async => assets.containsKey(id.path);
+  Future<bool> canRead(AssetId id) async =>
+      assets.containsKey(id.path) || bytes.containsKey(id.path);
 
   @override
   Future<String> readAsString(AssetId id, {Encoding? encoding}) async {
+    return (encoding ?? utf8).decode(await readAsBytes(id));
+  }
+
+  @override
+  Future<List<int>> readAsBytes(AssetId id) async {
     read.add(id);
     final content = assets[id.path];
-    if (content == null) throw AssetNotFoundException(id);
-    return content;
+    if (content != null) return utf8.encode(content);
+    return bytes[id.path] ?? (throw AssetNotFoundException(id));
   }
 
   @override
   Stream<AssetId> findAssets(Glob glob, {String? package}) =>
       Stream.fromIterable(
-        assets.keys.where(glob.matches).map((path) => AssetId('demo', path)),
+        [
+          ...assets.keys,
+          ...bytes.keys,
+        ].where(glob.matches).map((path) => AssetId('demo', path)),
       );
 
   @override
@@ -141,6 +153,65 @@ void main() {
       throwsStateError,
     );
     expect(step.written, isEmpty);
+  });
+
+  group('a file that is not UTF-8', () {
+    // "Пр" in windows-1251, which no UTF-8 text contains.
+    List<int> broken(String before, String after) => [
+      ...before.codeUnits,
+      0xCF,
+      0xF0,
+      ...after.codeUnits,
+    ];
+
+    Future<List<String>> failure(_FakeBuildStep step) async {
+      final messages = <String>[];
+      final subscription = log.onRecord.listen(
+        (record) => messages.add(record.message),
+      );
+      await expectLater(
+        _builder(outputs: _coreOnly).build(step),
+        throwsStateError,
+      );
+      await subscription.cancel();
+      expect(step.written, isEmpty);
+      return messages;
+    }
+
+    test('is named, and so is every other one', () async {
+      final messages = await failure(
+        _FakeBuildStep(
+          {'l10n_plus.yaml': _config, 'translations/en.json': '{"a": "A"}'},
+          bytes: {
+            'translations/de.json': broken('{"a": "', '"}'),
+            'translations/ru.json': broken('{"a": "', '"}'),
+          },
+        ),
+      );
+      expect(messages, hasLength(2));
+      expect(messages.first, contains('error[unreadable_file]'));
+      expect(messages.first, contains('"translations/de.json"'));
+      expect(messages.last, contains('"translations/ru.json"'));
+    });
+
+    test('is named when it is the configuration', () async {
+      final messages = await failure(
+        _FakeBuildStep(
+          {'translations/en.json': '{"a": "A"}'},
+          bytes: {'l10n_plus.yaml': broken('# ', '\n$_config')},
+        ),
+      );
+      expect(messages.single, contains('"l10n_plus.yaml"'));
+    });
+
+    test('does not matter when it is pubspec.yaml', () async {
+      final step = _FakeBuildStep(
+        {'l10n_plus.yaml': _config, 'translations/en.json': '{"a": "A"}'},
+        bytes: {'pubspec.yaml': broken('# ', '\nname: demo\n')},
+      );
+      await _builder(outputs: _coreOnly).build(step);
+      expect(step.written.keys, _coreOnly);
+    });
   });
 
   test('does nothing without a configuration file', () async {

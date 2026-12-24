@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:build/build.dart';
@@ -59,11 +60,14 @@ final class L10nPlusBuilder implements Builder {
     }
 
     final diagnostics = DiagnosticCollector();
-    final config = L10nPlusConfig.parse(
-      await buildStep.readAsString(configId),
-      uri: Uri.parse('asset:$package/$configPath'),
-      diagnostics: diagnostics,
-    );
+    final yaml = await _readText(buildStep, configId, diagnostics);
+    final config = yaml == null
+        ? null
+        : L10nPlusConfig.parse(
+            yaml,
+            uri: Uri.parse('asset:$package/$configPath'),
+            diagnostics: diagnostics,
+          );
     if (config == null) {
       _report(diagnostics.diagnostics);
       throw StateError('l10n_plus configuration is invalid.');
@@ -77,6 +81,7 @@ final class L10nPlusBuilder implements Builder {
     // Reading each translation file through `buildStep` is what registers it
     // as a dependency of the generated output.
     final inputs = <TranslationInput>[];
+    var allRead = true;
     // Asset paths are package relative and never carry a `./`, and `Glob`
     // matches the string it is handed: `./translations/**` found nothing,
     // while the CLI resolved the same configuration against the file system
@@ -90,13 +95,24 @@ final class L10nPlusBuilder implements Builder {
       if (!extensions.contains(p.extension(id.path).replaceFirst('.', ''))) {
         continue;
       }
+      final content = await _readText(buildStep, id, diagnostics);
+      if (content == null) {
+        allRead = false;
+        continue;
+      }
       inputs.add(
         TranslationInput(
           path: id.path,
           uri: Uri.parse('asset:$package/${id.path}'),
-          content: await buildStep.readAsString(id),
+          content: content,
         ),
       );
+    }
+    // Every unreadable file is reported, not only the first, and nothing is
+    // generated from the rest: a locale would be missing for no visible reason.
+    if (!allRead) {
+      _report(diagnostics.diagnostics);
+      throw StateError('l10n_plus could not read every translation file.');
     }
 
     if (inputs.isEmpty) {
@@ -121,7 +137,12 @@ final class L10nPlusBuilder implements Builder {
     final result = generator.generate(
       inputs,
       pubspec: await buildStep.canRead(pubspecId)
-          ? await buildStep.readAsString(pubspecId)
+          // Only searched for dependency names, which are ASCII: a comment in
+          // another encoding is no reason to stop.
+          ? utf8.decode(
+              await buildStep.readAsBytes(pubspecId),
+              allowMalformed: true,
+            )
           : null,
       diagnostics: diagnostics,
     );
@@ -152,6 +173,30 @@ final class L10nPlusBuilder implements Builder {
         AssetId(package, normalized),
         file.contents,
       );
+    }
+  }
+
+  /// The text of [id], or `null` when it is not UTF-8, which is reported.
+  ///
+  /// `build` throws a bare [FormatException] there, and build_runner prints it
+  /// without a word about which file it was.
+  Future<String?> _readText(
+    BuildStep buildStep,
+    AssetId id,
+    DiagnosticCollector diagnostics,
+  ) async {
+    try {
+      return await buildStep.readAsString(id);
+    } on FormatException {
+      // The same words as the CLI.
+      diagnostics.add(
+        Diagnostic.error(
+          code: 'unreadable_file',
+          message: 'Could not read "${id.path}" as UTF-8 text.',
+          details: 'Save it in UTF-8 and try again.',
+        ),
+      );
+      return null;
     }
   }
 

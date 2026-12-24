@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+* A translation file or `l10n_plus.yaml` that is not UTF-8 fails the build with
+  an `unreadable_file` error naming the file. Before, `build_runner` printed
+  only `FormatException: Missing extension byte`. A `pubspec.yaml` with a
+  comment in another encoding is read anyway.
+
 ## 0.1.2
 
 * Built on `l10n_plus_generator` 0.2.0. When `l10n_plus.yaml` leaves
