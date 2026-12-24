@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
+
+A minor version because `InterchangeFormat` has two more values. An
+`l10n_plus.yaml` that worked with 0.2.x works unchanged, and so does the code
+generated from it.
 
 * **PO and XLIFF 1.2** in `export` and `import`: `--format=po` and
   `--format=xliff`. One file per translated locale, with the base text,
