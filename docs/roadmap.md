@@ -734,6 +734,9 @@ The cold start of Milestone 18 was three files. A newcomer wrote
   is Milestone 42.
 * 2026-12-22: `l10n_plus_generator` 0.2.1, which is Milestone 43 with the two `unused`
   fixes.
+* 2026-12-25: `l10n_plus_generator` 0.3.0 and `l10n_plus_builder` 0.1.3, which
+  is Milestone 44, with an error instead of a crash for a file that is not
+  UTF-8.
 
 ## Milestone 40 — the element type of a record collection (done)
 
